@@ -1,0 +1,104 @@
+{
+  "property_id": "",
+  "status": "NEW",
+  "source": {
+    "url": "",
+    "platform": "",
+    "captured_at": "",
+    "days_on_market": null
+  },
+  "property": {
+    "address": "",
+    "city": "",
+    "state": "",
+    "zip": "",
+    "county": "",
+    "type": "single_family",
+    "bedrooms": null,
+    "bathrooms": null,
+    "living_area_sqft": null,
+    "year_built": null,
+    "occupancy": "unknown",
+    "photos_urls": [],
+    "known_repairs": [],
+    "inspection_status": "pending"
+  },
+  "seller": {
+    "name": "",
+    "role": "unknown",
+    "authority_verified": false,
+    "preferred_timing": "",
+    "motivation_notes": "",
+    "contact_permission": "not_confirmed"
+  },
+  "title_legal": {
+    "title_search_status": "not_started",
+    "mortgages": [],
+    "liens": [],
+    "tax_arrears_usd": null,
+    "hoa_arrears_usd": null,
+    "due_on_sale_review": "pending",
+    "attorney_review": "pending"
+  },
+  "hcv_section8": {
+    "pha_name": "",
+    "payment_standard_usd": null,
+    "bedroom_size": null,
+    "utility_allowance_usd": null,
+    "rent_reasonableness_status": "unknown",
+    "inspection_standard": "verify_current",
+    "approval_status": "not_approved",
+    "estimated_hcv_rent_usd": null,
+    "source_urls": []
+  },
+  "seller_financing": {
+    "asking_price_usd": null,
+    "down_payment_asked_usd": null,
+    "down_payment_target_usd": null,
+    "financed_balance_usd": null,
+    "interest_rate_percent": null,
+    "rate_type": "unknown",
+    "amortization_months": null,
+    "balloon_months": null,
+    "monthly_payment_usd": null,
+    "prepayment_penalty": "unknown",
+    "prepayment_to_principal_confirmed": false,
+    "existing_mortgage": "unknown"
+  },
+  "solidarity_bonus": {
+    "included_in_initial_negotiation": false,
+    "monthly_amount_usd": null,
+    "months": 6,
+    "maximum_months": 8,
+    "payment_condition": "after_financing_fully_paid",
+    "nominal_total_usd": null,
+    "present_value_usd": null,
+    "legal_tax_review": "pending"
+  },
+  "financials": {
+    "closing_costs_usd": null,
+    "inspection_cost_usd": null,
+    "initial_repairs_usd": null,
+    "setup_costs_usd": null,
+    "initial_reserve_usd": null,
+    "cash_to_close_usd": null,
+    "gross_rent_estimate_usd": null,
+    "operating_expenses_usd": null,
+    "net_operating_income_usd": null,
+    "debt_service_monthly_usd": null,
+    "free_cash_flow_monthly_usd": null,
+    "dscr": null,
+    "cash_on_cash_percent": null,
+    "scenario_assumptions": []
+  },
+  "decision": {
+    "recommendation": "PENDING",
+    "verified_facts": [],
+    "estimates": [],
+    "hypotheses": [],
+    "missing_information": [],
+    "critical_risks": [],
+    "next_action": "",
+    "user_approval_required": true
+  }
+}

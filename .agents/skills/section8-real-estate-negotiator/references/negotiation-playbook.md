@@ -1,0 +1,57 @@
+# Guía de contacto y negociación
+
+## Objetivo del primer contacto
+
+Descubrir disponibilidad, autoridad, motivación, estado físico y flexibilidad de términos. No presentar una oferta económica en el primer mensaje, salvo autorización explícita.
+
+## Mensaje inicial de ejemplo (no enviar sin aprobación)
+
+Subject: Question about the property at [ADDRESS]
+
+Hello [NAME],
+
+I’m reaching out about the property at [ADDRESS]. Is it still available, and are you the owner or the person coordinating the sale?
+
+I’m reviewing a few properties in the area and would appreciate learning a little about its current condition, occupancy, and the seller’s preferred timing. I’m also interested in understanding whether the seller might consider flexible financing terms as part of a possible transaction.
+
+Thank you,
+[BUYER NAME]
+
+## Preguntas de descubrimiento
+
+1. ¿Sigue disponible? ¿Quién toma la decisión final?
+2. ¿Por qué se vende y qué plazo sería ideal para el vendedor?
+3. ¿Cuánto tiempo lleva en venta? ¿Ha recibido ofertas?
+4. ¿Está ocupada? ¿Hay contratos o depósitos de inquilinos?
+5. ¿Qué reparaciones conoce el vendedor?
+6. ¿Consideraría financiar directamente parte del precio?
+7. ¿Qué inicial y pago mensual espera?
+8. ¿Qué tasa, plazo y balloon considera?
+9. ¿Aceptaría prepago sin penalidad aplicado a principal?
+10. ¿Hay una hipoteca, lien, HOA o impuesto pendiente?
+11. ¿Autorizaría alquiler a terceros y arrendamiento HCV sujeto a aprobación?
+12. ¿Acepta inspección, title search, abogado y cierre con escrow?
+
+## Cómo introducir la reducción de inicial
+
+Después de entender necesidades y términos, presentar una estructura en la que el vendedor reciba pagos contractuales y pueda recibir un bono solidario futuro, condicionado a que el préstamo esté totalmente cancelado.
+
+No llamar al bono “garantizado” si depende de eventos futuros. No ocultarlo ni prometerlo verbalmente. Explicar que debe documentarse y revisarse legal y fiscalmente.
+
+## Reglas de negociación
+
+- No revelar el capital máximo.
+- No presionar ni inventar ofertas competidoras.
+- No fingir urgencia o solvencia.
+- No aceptar pagos balloon sin estrategia de salida.
+- No aceptar due-on-sale sin revisión jurídica.
+- No aceptar deuda sin garantía/title claro.
+- No aceptar penalidad de prepago sin modelar impacto.
+- Confirmar por escrito cada término.
+- Toda oferta económica requiere autorización del usuario antes de enviarse.
+
+## Estados del lead
+
+NEW → CONTACTED → DISCOVERY → SELLER_FINANCING_POSSIBLE → DUE_DILIGENCE → TERM_SHEET_DRAFT → USER_APPROVAL → OFFER_SENT → UNDER_CONTRACT → CLOSED / LOST / REJECTED.
+
+No avanzar de USER_APPROVAL a OFFER_SENT sin confirmación expresa del usuario.

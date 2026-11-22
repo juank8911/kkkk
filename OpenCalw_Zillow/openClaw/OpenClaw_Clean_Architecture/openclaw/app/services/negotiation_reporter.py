@@ -177,8 +177,8 @@ def construir_respuesta_ingles_vendedor(
         bloques.append(
             f"Our goal is to keep the initial down payment between ${dp_min:,.0f} and "
             f"${dp_max:,.0f} USD. To compensate the seller for accepting a lower down payment, "
-            f"we include a guaranteed bonus of {bonus_m} additional monthly payments after full "
-            "payoff of the note."
+            f"we include a contractual bonus of {bonus_m} additional monthly payments payable "
+            "after full payoff of the note (subject to written agreement and legal/tax review)."
         )
     else:
         bloques.append(
