@@ -11,3 +11,12 @@ node_modules/
 
 # Entregables generados grandes
 *.pptx
+
+# Google Drive virtual files
+*.gdoc
+*.gsheet
+*.gslides
+*.gdraw
+*.gform
+*.gmap
+*.gsite
