@@ -92,6 +92,10 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_USE_SSL: bool = True
     SMTP_USE_TLS: bool = False
+    TELNYX_API_KEY: str = ""
+    TELNYX_PHONE_NUMBER: str = ""
+    TELNYX_MESSAGING_PROFILE_ID: str = ""
+    TELNYX_CONNECTION_ID: str = ""
 
     FIRECRAWL_API_KEY: str = ""
     OPENCLAW_API_KEY: str = ""
