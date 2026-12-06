@@ -9,6 +9,12 @@ hasta 5 segundos y un timeout de socket mas corto lo interrumpiria.
 from __future__ import annotations
 
 import redis.asyncio as redis
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+from redis.exceptions import (
+    ConnectionError as RedisConnectionError,
+    TimeoutError as RedisTimeoutError,
+)
 
 from app.core.config import settings
 
@@ -19,6 +25,8 @@ redis_client = redis.Redis(
     decode_responses=False,
     socket_connect_timeout=2,
     socket_timeout=None,
-    health_check_interval=30,
-    retry_on_timeout=False,
+    health_check_interval=15,
+    retry_on_timeout=True,
+    retry=Retry(ExponentialBackoff(cap=1.0, base=0.1), 3),
+    retry_on_error=[RedisConnectionError, RedisTimeoutError],
 )

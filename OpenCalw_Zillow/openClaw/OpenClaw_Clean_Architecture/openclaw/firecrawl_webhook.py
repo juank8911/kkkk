@@ -1,12 +1,20 @@
+"""Webhook firmado para recepción de eventos Firecrawl v2."""
+
+from __future__ import annotations
+
 import hashlib
 import hmac
 import json
 import logging
 import os
+from typing import Any
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 
-from app.core.redis_client import redis_client
+try:
+    from app.core.redis_client import redis_client
+except ImportError:  # pragma: no cover - fallback cuando se ejecuta fuera de OpenClaw_Clean_Architecture/openclaw
+    redis_client: Any = None
 
 logger = logging.getLogger("OpenClaw.FirecrawlWebhook")
 router = APIRouter(prefix="/v1/openclaw/webhooks", tags=["Webhooks"])
@@ -24,6 +32,19 @@ def _verificar_firma_firecrawl(raw_body: bytes, signature_header: str | None) ->
     return hmac.compare_digest(expected, provided)
 
 
+def _resolver_redis(request: Request) -> Any:
+    if redis_client is not None:
+        return redis_client
+    state_redis = getattr(getattr(request, "app", None), "state", None)
+    conn = getattr(state_redis, "redis", None)
+    if conn is not None:
+        return conn
+    raise HTTPException(
+        status_code=503,
+        detail="Cliente Redis no inicializado. Ejecuta desde la raíz `openclaw/` o monta `app.state.redis`.",
+    )
+
+
 @router.post("/firecrawl")
 async def recibir_evento_firecrawl(
     request: Request,
@@ -38,7 +59,8 @@ async def recibir_evento_firecrawl(
     tipo = evento.get("type", "unknown")
 
     if tipo == "batch_scrape.page":
-        await redis_client.xadd(
+        conn = _resolver_redis(request)
+        await conn.xadd(
             name=INGEST_RESULTS_STREAM,
             fields={"job_id": job_id, "payload": json.dumps(evento.get("data", {}))},
             maxlen=STREAM_MAXLEN,

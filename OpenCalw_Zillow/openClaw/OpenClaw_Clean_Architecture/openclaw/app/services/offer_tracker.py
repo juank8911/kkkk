@@ -423,4 +423,7 @@ async def rastrear_oferta_con_lock(
         await redis_client.set(cooldown_key, "1", ex=periodo_segundos)
         return evaluacion
     finally:
-        await redis_client.delete(lock_key)
+        try:
+            await redis_client.delete(lock_key)
+        except Exception:
+            pass

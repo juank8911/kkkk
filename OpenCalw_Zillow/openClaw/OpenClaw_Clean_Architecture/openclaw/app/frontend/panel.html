@@ -1015,7 +1015,8 @@
       if (val === "__custom__") {
         selectedMarketQuery = "";
         updateSelectedMarketSummary(null);
-        renderMarketsTae()   document.getElementById("query-input").focus();
+        renderMarketsTable();
+        document.getElementById("query-input").focus();
       } else if (val) {
         selectMarketByQuery(val, { syncSelect: false });
       }
