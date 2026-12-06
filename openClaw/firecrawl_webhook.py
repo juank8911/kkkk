@@ -10,7 +10,7 @@ from app.core.redis_client import redis_client
 
 logger = logging.getLogger("OpenClaw.FirecrawlWebhook")
 router = APIRouter(prefix="/v1/openclaw/webhooks", tags=["Webhooks"])
-
+ 
 INGEST_RESULTS_STREAM = "openclaw:streams:resultados"
 STREAM_MAXLEN = 10_000
 
