@@ -35,6 +35,7 @@ class VisionConfig(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        protected_namespaces=("settings_",),
     )
 
     model_name: str = Field(default="gpt-4o-mini")
