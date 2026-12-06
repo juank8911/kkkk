@@ -1,12 +1,14 @@
 """Entrypoint de producción FastAPI con `lifespan` para OpenClaw v2.2 (`main_v2.py`).
 
 Integra en un único servidor ASGI:
-- Ciclo de vida (`lifespan`) que inicializa Redis, PostgreSQL (`AsyncPropertyRepository`),
-  `OpenClawV2Runtime` y arranca `ResultsStreamConsumer` en segundo plano con apagado limpio.
-- Montaje de routers de observabilidad v2.1 (`/sources-health`, `/metrics`, `/dlq`, `/dlq/replay`),
-  historial de caídas de precio (`/v1/openclaw/observability/price-drops`),
-  webhook Telegram 2FA en modo `sandbox` (`/v1/webhook/telegram-comando`),
-  y servicio del panel web (`GET /panel` -> `panel_v2.html`).
+- Ciclo de vida (`lifespan`) con inicialización de Redis, PostgreSQL (`AsyncPropertyRepository`),
+  ensamblaje de `OpenClawV2Runtime` y ejecución en segundo plano de `ResultsStreamConsumer`
+  con apagado ordenado (`stop_event`).
+- Routers de observabilidad v2.1 (`/sources-health`, `/metrics`, `/dlq`, `/dlq/replay`).
+- Endpoints de persistencia duradera (`/v1/openclaw/properties/{fingerprint}/price-history` y
+  `/v1/openclaw/execution/audit`).
+- Webhook Telegram 2FA endurecido (`/v1/webhook/telegram-comando`) con registro en bitácora.
+- Panel de control en tiempo real servido en `GET /panel` (`panel_v2.html`).
 """
 
 from __future__ import annotations
@@ -14,7 +16,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -22,125 +25,125 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 try:
-    from app.core.wire_v2_pipeline import (
-        OpenClawV2Runtime,
-        ensamblar_runtime_v2,
-        inferir_plataforma_desde_url,
-    )
+    from app.core.wire_v2_pipeline import OpenClawV2Runtime, ensamblar_runtime_v2
     from app.api.routes.execution_sandbox import procesar_comando_telegram
-    from app.repositories.property_repository import AsyncPropertyRepository
-    from app.orchestrator.pipeline_bridge import generar_fingerprint_propiedad
-except ImportError:  # pragma: no cover - soporte para ejecución directa en raíz de openclaw/
-    from wire_v2_pipeline import (  # type: ignore[no-redef]
-        OpenClawV2Runtime,
-        ensamblar_runtime_v2,
-        inferir_plataforma_desde_url,
+    from app.repositories.property_repository import (
+        AsyncPropertyRepository,
+        InMemoryPropertyRepository,
     )
+except ImportError:  # pragma: no cover - soporte para ejecución directa en raíz de openclaw/
+    from wire_v2_pipeline import OpenClawV2Runtime, ensamblar_runtime_v2  # type: ignore[no-redef]
     from execution_sandbox import procesar_comando_telegram  # type: ignore[no-redef]
-    from property_repository import AsyncPropertyRepository  # type: ignore[no-redef]
-    from pipeline_bridge import generar_fingerprint_propiedad  # type: ignore[no-redef]
+    from property_repository import (  # type: ignore[no-redef]
+        AsyncPropertyRepository,
+        InMemoryPropertyRepository,
+    )
 
 logger = logging.getLogger("OpenClaw.MainV2")
 
+PANEL_SEARCH_PATHS: tuple[Path, ...] = (
+    Path(__file__).resolve().parent / "panel_v2.html",
+    Path(__file__).resolve().parent.parent / "panel_v2.html",
+    Path.cwd() / "panel_v2.html",
+)
+
 
 async def _default_graph_runner(estado: dict[str, Any]) -> dict[str, Any]:
-    """Runner por defecto si no se inyecta un grafo LangGraph compilado."""
-    cap_rate = float(estado.get("cap_rate_pre_score") or 0.0)
+    """Fallback determinista si aún no se inyecta el grafo compilado de LangGraph."""
+    cap = float(estado.get("cap_rate_pre_score") or 0.0)
     dscr = float(estado.get("dscr_pre_score") or 0.0)
-    veredicto = "comprar" if (cap_rate >= 0.08 and dscr >= 1.20) else "revisar"
-    return {"veredicto": veredicto, "cap_rate": cap_rate, "dscr": dscr}
+    veredicto = "comprar" if (cap >= 0.08 and dscr >= 1.20) else "revisar"
+    return {"veredicto": veredicto, "origen": "default_quant_fallback"}
 
 
-def _resolver_panel_html(panel_path: Path | None = None) -> Path:
-    candidatos = [
-        panel_path,
-        Path(__file__).resolve().parent / "panel_v2.html",
-        Path.cwd() / "panel_v2.html",
-        Path.cwd() / "static" / "panel_v2.html",
-    ]
-    for path in candidatos:
-        if path and path.exists():
-            return path
-    return Path("panel_v2.html")
+def _cargar_html_panel() -> str:
+    for path in PANEL_SEARCH_PATHS:
+        if path.exists():
+            return path.read_text(encoding="utf-8")
+    return "<h1>OpenClaw v2.2</h1><p>panel_v2.html no encontrado en el directorio de despliegue.</p>"
+
+
+def _resolver_redis_desde_env() -> Any:
+    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    import redis.asyncio as aioredis  # type: ignore[import-not-found]
+
+    return aioredis.from_url(redis_url, decode_responses=False)
+
+
+def _resolver_repo_desde_env() -> Any:
+    db_url = os.getenv("DATABASE_URL", "").strip()
+    if db_url:
+        return AsyncPropertyRepository.from_url(db_url)
+    logger.warning("DATABASE_URL no definida; iniciando con InMemoryPropertyRepository.")
+    return InMemoryPropertyRepository()
 
 
 def crear_app_v2(
     *,
     redis_client: Any | None = None,
-    repository: AsyncPropertyRepository | None = None,
+    property_repo: Any | None = None,
     graph_runner: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
-    start_background_worker: bool = True,
-    panel_path: Path | None = None,
+    health_manager: Any | None = None,
+    enable_background_worker: bool | None = None,
 ) -> FastAPI:
     """Fábrica principal de la aplicación FastAPI OpenClaw v2.2."""
 
+    worker_enabled = (
+        enable_background_worker
+        if enable_background_worker is not None
+        else os.getenv("OPENCLAW_ENABLE_BACKGROUND_WORKER", "true").strip().lower() == "true"
+    )
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        own_redis = False
-        active_redis = redis_client
-        if active_redis is None:
-            import redis.asyncio as aioredis  # type: ignore[import-untyped]
+        owns_redis = redis_client is None
+        owns_repo = property_repo is None
 
-            redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-            active_redis = aioredis.from_url(redis_url, decode_responses=False)
-            own_redis = True
-
-        own_repo = False
-        active_repo = repository
-        if active_repo is None and os.getenv("DATABASE_URL", "").strip():
-            active_repo = AsyncPropertyRepository.from_database_url(os.environ["DATABASE_URL"])
-            own_repo = True
-
-        if active_repo is not None:
-            await active_repo.inicializar_esquema()
+        active_redis = redis_client if redis_client is not None else _resolver_redis_desde_env()
+        active_repo = property_repo if property_repo is not None else _resolver_repo_desde_env()
+        await active_repo.init_schema()
 
         base_graph = graph_runner or _default_graph_runner
 
         async def _graph_con_persistencia(estado: dict[str, Any]) -> dict[str, Any]:
+            fp = str(estado.get("propiedad_id") or "")
+            if fp:
+                await active_repo.upsert_propiedad_y_registrar_precio(
+                    fingerprint=fp,
+                    ubicacion=str(estado.get("ubicacion") or "Sin dirección"),
+                    precio_usd=float(estado.get("precio_usd") or 0.0),
+                    plataforma=str(estado.get("url_origen") or "otra")[:64],
+                    url_origen=str(estado.get("url_origen") or ""),
+                    condado=str(estado.get("condado") or "desconocido"),
+                    ingreso_anual_estimado=float(estado.get("ingreso_anual_estimado") or 0.0),
+                )
             resultado = await base_graph(estado)
-            if active_repo is not None:
-                fp = str(
-                    estado.get("propiedad_id")
-                    or generar_fingerprint_propiedad(
-                        str(estado.get("ubicacion", "")),
-                        str(estado.get("condado", "")),
-                    )
-                )
-                await active_repo.registrar_propiedad_y_precio(
+            if fp:
+                await active_repo.registrar_veredicto_langgraph(
                     fingerprint=fp,
-                    job_id=str(estado.get("job_id", "unknown")),
-                    ubicacion=str(estado.get("ubicacion", "Sin dirección")),
-                    precio_usd=float(estado.get("precio_usd", 0.0)),
-                    ingreso_anual_estimado=float(estado.get("ingreso_anual_estimado", 0.0)),
-                    condado=str(estado.get("condado", "desconocido")),
-                    plataforma=inferir_plataforma_desde_url(str(estado.get("url_origen", ""))),
-                    url_origen=str(estado.get("url_origen", "")),
-                )
-                await active_repo.registrar_veredicto(
-                    fingerprint=fp,
-                    job_id=str(estado.get("job_id", "unknown")),
-                    veredicto=str(resultado.get("veredicto", "revisar")),
-                    cap_rate_estimado=float(estado.get("cap_rate_pre_score", 0.0)),
-                    dscr_estimado=float(estado.get("dscr_pre_score", 0.0)),
-                    detalle=resultado,
+                    veredicto=str(resultado.get("veredicto") or "revisar"),
+                    cap_rate_estimado=float(estado.get("cap_rate_pre_score") or 0.0),
+                    dscr_estimado=float(estado.get("dscr_pre_score") or 0.0),
                 )
             return resultado
 
         runtime: OpenClawV2Runtime = ensamblar_runtime_v2(
             redis_client=active_redis,
             graph_runner=_graph_con_persistencia,
+            health_manager=health_manager,
         )
         runtime.montar_rutas_observabilidad(app)
 
         app.state.redis = active_redis
-        app.state.repository = active_repo
+        app.state.repo = active_repo
         app.state.runtime = runtime
+        app.state.started_at = datetime.now(timezone.utc).isoformat()
 
         stop_event = asyncio.Event()
         worker_task: asyncio.Task[Any] | None = None
-        if start_background_worker:
+        if worker_enabled:
             worker_task = asyncio.create_task(
-                runtime.results_consumer.iniciar_bucle(stop_event=stop_event),
+                runtime.results_consumer.iniciar_bucle(stop_event),
                 name="openclaw-results-stream-worker",
             )
             logger.info("Worker de resultados iniciado en segundo plano.")
@@ -151,78 +154,86 @@ def crear_app_v2(
             stop_event.set()
             if worker_task is not None:
                 worker_task.cancel()
-                try:
+                with suppress(asyncio.CancelledError):
                     await worker_task
-                except asyncio.CancelledError:
-                    pass
-                logger.info("Worker de resultados detenido limpiamente.")
-
-            if own_repo and active_repo is not None:
-                await active_repo.cerrar()
-            if own_redis and hasattr(active_redis, "aclose"):
+            if owns_repo:
+                await active_repo.close()
+            if owns_redis and hasattr(active_redis, "aclose"):
                 await active_redis.aclose()
+            logger.info("OpenClaw v2.2 detenido de forma ordenada.")
 
     app = FastAPI(
-        title="OpenClaw v2.2 Real Estate Engine",
+        title="OpenClaw Real Estate Intelligence API",
         version="2.2.0",
         lifespan=lifespan,
     )
 
-    @app.get("/health", tags=["Sistema"])
-    async def healthcheck() -> dict[str, Any]:
+    @app.get("/healthz", tags=["Sistema"])
+    async def healthz(request: Request) -> dict[str, Any]:
+        redis_ok = True
+        redis_conn = getattr(request.app.state, "redis", None)
+        if redis_conn is not None and hasattr(redis_conn, "ping"):
+            try:
+                await redis_conn.ping()
+            except Exception:
+                redis_ok = False
         return {
-            "status": "ok",
+            "status": "ok" if redis_ok else "degraded",
             "version": "2.2.0",
-            "persistence_enabled": getattr(app.state, "repository", None) is not None,
-            "execution_mode": os.getenv("OPENCLAW_EXECUTION_MODE", "sandbox"),
+            "redis_connected": redis_ok,
+            "started_at": getattr(request.app.state, "started_at", None),
         }
 
-    @app.get("/v1/openclaw/observability/price-drops", tags=["Observabilidad"])
-    async def listar_caidas_precio(limit: int = 20) -> dict[str, Any]:
-        repo: AsyncPropertyRepository | None = getattr(app.state, "repository", None)
-        if repo is None:
-            return {"persistence_enabled": False, "items": []}
-        items = await repo.listar_mayores_caidas(limit=max(1, min(100, limit)))
-        return {"persistence_enabled": True, "count": len(items), "items": items}
+    @app.get("/panel", response_class=HTMLResponse, tags=["Observabilidad"])
+    async def panel_observabilidad() -> HTMLResponse:
+        return HTMLResponse(content=_cargar_html_panel())
+
+    @app.get("/v1/openclaw/properties/{fingerprint}/price-history", tags=["Persistencia"])
+    async def obtener_historial_propiedad(
+        fingerprint: str,
+        request: Request,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        repo = request.app.state.repo
+        data = await repo.obtener_historial_precios(fingerprint, limit=limit)
+        if data is None:
+            raise HTTPException(status_code=404, detail="Propiedad no encontrada en historial.")
+        return data
+
+    @app.get("/v1/openclaw/execution/audit", tags=["Execution"])
+    async def listar_auditoria_ejecucion(request: Request, limit: int = 50) -> dict[str, Any]:
+        repo = request.app.state.repo
+        entries = await repo.listar_auditoria_ordenes(limit=limit)
+        return {"count": len(entries), "items": entries}
 
     @app.post("/v1/webhook/telegram-comando", tags=["Execution"])
-    async def telegram_comando(
+    async def webhook_telegram_comando(
         request: Request,
         x_telegram_bot_api_secret_token: str | None = Header(default=None),
     ) -> dict[str, Any]:
-        runtime: OpenClawV2Runtime = app.state.runtime
         payload = await request.json()
+        runtime: OpenClawV2Runtime = request.app.state.runtime
         resultado = await procesar_comando_telegram(
             payload=payload,
             secret_header=x_telegram_bot_api_secret_token,
             guard=runtime.execution_guard,
         )
-        repo: AsyncPropertyRepository | None = getattr(app.state, "repository", None)
-        if repo is not None and resultado.get("status") in {
-            "simulated_sandbox",
-            "queued_for_custody_signoff",
-        }:
+        if resultado.get("status") in {"simulated_sandbox", "queued_for_custody_signoff"}:
             chat_id = str(((payload.get("message") or {}).get("chat") or {}).get("id") or "")
-            await repo.registrar_auditoria_ejecucion(
+            await request.app.state.repo.registrar_auditoria_orden(
                 order_id=resultado["order_id"],
                 propiedad_id=resultado["propiedad_id"],
                 chat_id=chat_id,
                 monto_usd=float(resultado["monto_usd"]),
                 destino=str(resultado["destino"]),
-                modo=os.getenv("OPENCLAW_EXECUTION_MODE", "sandbox"),
+                modo="sandbox" if resultado["status"] == "simulated_sandbox" else "live",
                 estado=resultado["status"],
                 funds_moved=bool(resultado.get("funds_moved", False)),
             )
         return resultado
 
-    @app.get("/panel", response_class=HTMLResponse, tags=["Panel"])
-    async def servir_panel() -> HTMLResponse:
-        target = _resolver_panel_html(panel_path)
-        if not target.exists():
-            raise HTTPException(status_code=404, detail="panel_v2.html no encontrado.")
-        return HTMLResponse(content=target.read_text(encoding="utf-8"))
-
     return app
 
 
-app = crear_app_v2(start_background_worker=os.getenv("OPENCLAW_DISABLE_WORKER", "0") != "1")
+# Instancia lista para `uvicorn main_v2:app --host 0.0.0.0 --port 8000`
+app = crear_app_v2()
