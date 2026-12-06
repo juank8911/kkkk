@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenClaw v2.2 // Terminal de Observabilidad</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: rgba(15, 23, 42, 0.72);
+      --border: rgba(56, 189, 248, 0.22);
+      --cyan: #22d3ee;
+      --green: #34d399;
+      --purple: #a855f7;
+      --amber: #f59e0b;
+      --red: #f43f5e;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--mono);
+      color: var(--text);
+      background:
+        radial-gradient(circle at 12% 10%, rgba(34, 211, 238, 0.12), transparent 36%),
+        radial-gradient(circle at 88% 15%, rgba(168, 85, 247, 0.14), transparent 38%),
+        var(--bg);
+      padding: 24px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding: 16px 20px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      letter-spacing: 0.06em;
+      color: var(--cyan);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 1px solid currentColor;
+    }
+    .ok { color: var(--green); }
+    .degraded { color: var(--amber); }
+    .down { color: var(--red); }
+    .grid-kpi {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .kpi-label {
+      color: var(--muted);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .kpi-value {
+      margin-top: 8px;
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+    .kpi-value.green { color: var(--green); }
+    .kpi-value.purple { color: var(--purple); }
+    .grid-main {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+    h2 {
+      margin: 0 0 12px 0;
+      font-size: 0.92rem;
+      color: var(--text);
+      letter-spacing: 0.05em;
+    }
+    .sources-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .source-tile {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .source-name {
+      font-weight: 700;
+      text-transform: uppercase;
+      font-size: 0.8rem;
+    }
+    .source-meta {
+      margin-top: 4px;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 12px 0;
+    }
+    button {
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--cyan);
+      background: rgba(34, 211, 238, 0.12);
+      color: var(--cyan);
+      cursor: pointer;
+    }
+    button.purple {
+      border-color: var(--purple);
+      background: rgba(168, 85, 247, 0.15);
+      color: #d8b4fe;
+    }
+    button.danger {
+      border-color: var(--amber);
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--amber);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.76rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 8px 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+    }
+    th { color: var(--muted); font-weight: 600; }
+    pre {
+      margin: 10px 0 0 0;
+      padding: 10px;
+      border-radius: 8px;
+      background: rgba(2, 6, 23, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      color: var(--green);
+      font-size: 0.73rem;
+      max-height: 180px;
+      overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>OPENCLAW // V2.2 OBSERVABILITY TERMINAL</h1>
+      <div style="font-size:0.74rem;color:var(--muted);margin-top:4px;">
+        Catálogo 9 Plataformas · Firecrawl v2 JSON Schema · HUD FMR · Sandbox 2FA
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span id="global-status" class="badge ok">CARGANDO...</span>
+      <button onclick="refreshAll()">↻ ACTUALIZAR</button>
+    </div>
+  </header>
+
+  <section class="grid-kpi">
+    <div class="card">
+      <div class="kpi-label">Tokens LLM Ahorrados</div>
+      <div id="kpi-tokens" class="kpi-value green">0</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Tasa JSON Schema</div>
+      <div id="kpi-json-rate" class="kpi-value">0%</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Aprobadas a LangGraph</div>
+      <div id="kpi-approved" class="kpi-value purple">0</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Créditos Firecrawl Est.</div>
+      <div id="kpi-credits" class="kpi-value">0.0</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Mensajes en DLQ</div>
+      <div id="kpi-dlq" class="kpi-value" style="color:var(--amber);">0</div>
+    </div>
+  </section>
+
+  <section class="grid-main">
+    <div class="card">
+      <h2>SEMÁFORO DE 9 PLATAFORMAS (ADR-06)</h2>
+      <div id="sources-grid" class="sources-grid"></div>
+
+      <h2 style="margin-top:20px;">MÉTRICAS POR PLATAFORMA</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Portal</th>
+            <th>Páginas</th>
+            <th>JSON %</th>
+            <th>Duplicados</th>
+            <th>Aprobadas</th>
+            <th>Latencia</th>
+          </tr>
+        </thead>
+        <tbody id="metrics-tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>CONTROL DE DEAD-LETTER QUEUE (DLQ)</h2>
+      <div style="font-size:0.75rem;color:var(--muted);">
+        Stream: <code>openclaw:streams:resultados:dlq</code>
+      </div>
+      <div class="controls">
+        <button class="purple" onclick="runDlqReplay(true)">SIMULAR REPLAY (DRY-RUN)</button>
+        <button class="danger" onclick="runDlqReplay(false)">EJECUTAR REPLAY TRANSITORIOS</button>
+      </div>
+      <pre id="dlq-output">Esperando telemetría de DLQ...</pre>
+
+      <h2 style="margin-top:20px;">RADAR DE CAÍDAS ACUMULADAS (POSTGRESQL)</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Ubicación</th>
+            <th>Actual</th>
+            <th>Caída</th>
+          </tr>
+        </thead>
+        <tbody id="drops-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <script>
+    const API_BASE = "";
+
+    function statusClass(estado) {
+      if (estado === "OK" || estado === "disponible") return "ok";
+      if (estado === "DEGRADED" || estado === "limitada" || estado === "degradada") return "degraded";
+      return "down";
+    }
+
+    async function loadSourcesHealth() {
+      const res = await fetch(`${API_BASE}/v1/openclaw/observability/sources-health`);
+      const data = await res.json();
+      const badge = document.getElementById("global-status");
+      badge.textContent = `${data.status} (${data.available_count}/${data.total_platforms})`;
+      badge.className = `badge ${statusClass(data.status)}`;
+
+      const grid = document.getElementById("sources-grid");
+      grid.innerHTML = (data.sources || []).map(s => `
+        <div class="source-tile">
+          <div class="source-name ${statusClass(s.estado)}">${s.plataforma}</div>
+          <div class="source-meta">${s.estado.toUpperCase()}${s.cooldown_restante_seg > 0 ? ` · TTL ${s.cooldown_restante_seg}s` : ""}</div>
+        </div>
+      `).join("");
+    }
+
+    async function loadMetrics() {
+      const res = await fetch(`${API_BASE}/v1/openclaw/observability/metrics`);
+      const data = await res.json();
+      const t = data.totals || {};
+      document.getElementById("kpi-tokens").textContent = (t.estimated_llm_tokens_saved || 0).toLocaleString();
+      document.getElementById("kpi-json-rate").textContent = `${t.json_schema_rate_pct || 0}%`;
+      document.getElementById("kpi-approved").textContent = (t.quant_approved || 0).toLocaleString();
+      document.getElementById("kpi-credits").textContent = (t.firecrawl_credits_est || 0).toFixed(1);
+
+      const tbody = document.getElementById("metrics-tbody");
+      tbody.innerHTML = (data.platforms || []).map(p => `
+        <tr>
+          <td>${p.plataforma}</td>
+          <td>${p.pages_received}</td>
+          <td>${p.json_schema_rate_pct}%</td>
+          <td>${p.duplicates_skipped}</td>
+          <td>${p.quant_approved}</td>
+          <td>${p.avg_latency_ms} ms</td>
+        </tr>
+      `).join("");
+    }
+
+    async function loadDlq() {
+      const res = await fetch(`${API_BASE}/v1/openclaw/observability/dlq?limit=25`);
+      const data = await res.json();
+      document.getElementById("kpi-dlq").textContent = data.total_in_dlq || 0;
+      document.getElementById("dlq-output").textContent = JSON.stringify({
+        total_in_dlq: data.total_in_dlq,
+        transient_count: data.transient_count,
+        permanent_count: data.permanent_count,
+        sample: (data.items || []).slice(0, 5)
+      }, null, 2);
+    }
+
+    async function runDlqReplay(dryRun) {
+      const res = await fetch(`${API_BASE}/v1/openclaw/observability/dlq/replay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: 50, max_retries: 3, dry_run: dryRun, force_permanent: false })
+      });
+      const data = await res.json();
+      document.getElementById("dlq-output").textContent = JSON.stringify(data, null, 2);
+      if (!dryRun) await loadDlq();
+    }
+
+    async function loadPriceDrops() {
+      const res = await fetch(`${API_BASE}/v1/openclaw/observability/price-drops?limit=10`);
+      const data = await res.json();
+      const tbody = document.getElementById("drops-tbody");
+      if (!data.persistence_enabled) {
+        tbody.innerHTML = `<tr><td colspan="3" style="color:var(--muted);">PostgreSQL no configurado (DATABASE_URL vacío)</td></tr>`;
+        return;
+      }
+      if (!data.items || data.items.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="3" style="color:var(--muted);">Sin caídas acumuladas registradas aún</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = data.items.map(item => `
+        <tr>
+          <td>${item.ubicacion}</td>
+          <td>$${Number(item.precio_actual_usd).toLocaleString()}</td>
+          <td class="ok">-$${Number(item.caida_acumulada_usd).toLocaleString()} (${item.caida_acumulada_pct}%)</td>
+        </tr>
+      `).join("");
+    }
+
+    async function refreshAll() {
+      await Promise.allSettled([
+        loadSourcesHealth(),
+        loadMetrics(),
+        loadDlq(),
+        loadPriceDrops()
+      ]);
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 15000);
+  </script>
+</body>
+</html>
