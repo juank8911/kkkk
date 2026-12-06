@@ -11,11 +11,13 @@ Reglas de negocio:
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+import httpx
 from sqlalchemy import select
 
 from app.core.config import settings
@@ -68,6 +70,20 @@ def _firma_contacto_vendedor(correo_contacto: str | None = None) -> list[str]:
     if email:
         return ["Best regards,", f"Acquisitions Team | {email}"]
     return ["Best regards,"]
+
+
+def calcular_cuota_inicial_objetivo_usd(
+    precio_usd: float,
+    *,
+    pct: float | None = None,
+    tope_usd: float | None = None,
+) -> float:
+    """Calcula la cuota inicial de referencia (15% del precio, máximo $20,000 USD)."""
+    ratio = pct if pct is not None else settings.NEGOTIATION_DOWN_PAYMENT_PCT
+    cap = tope_usd if tope_usd is not None else settings.NEGOTIATION_DOWN_PAYMENT_CAP_USD
+    if precio_usd <= 0:
+        return 0.0
+    return round(min(precio_usd * ratio, cap), 2)
 
 
 ETAPAS_COMUNICACION_VENDEDOR: tuple[str, ...] = (
@@ -174,8 +190,13 @@ def construir_correo_etapa_vendedor(
     # etapa == 4: oferta formal con desglose numérico exacto
     asunto = f"Offer Proposal (Seller Financing): {ubicacion}"
     precio_val = precio_oferta_usd if precio_oferta_usd is not None else 100000.0
-    dp_std = max(dp_max * 2.0, 15000.0) if descuento_down_payment_usd is None else dp_min + descuento_down_payment_usd
-    dp_low = dp_min
+    dp_std = (
+        dp_min + descuento_down_payment_usd
+        if descuento_down_payment_usd is not None
+        else calcular_cuota_inicial_objetivo_usd(precio_val)
+    )
+    dp_std = min(dp_std, settings.NEGOTIATION_DOWN_PAYMENT_CAP_USD)
+    dp_low = min(dp_min, dp_std)
     bono_extra = max(0.0, dp_std - dp_low)
     saldo_financiado = max(0.0, precio_val - dp_low)
     total_vendedor = dp_low + saldo_financiado + bono_extra
@@ -206,6 +227,83 @@ def construir_correo_etapa_vendedor(
         ]
     )
     return asunto, "\n".join(lineas)
+
+
+async def redactar_respuesta_contextual_ia(
+    *,
+    remitente: str,
+    asunto: str,
+    mensaje_entrante: str,
+    ubicacion: str = "",
+    precio_usd: float | None = None,
+) -> tuple[str, str]:
+    """Adapta la respuesta en inglés al contexto real del correo usando Ollama como guía."""
+    _, guia_etapa2 = construir_correo_etapa_vendedor(
+        etapa=2,
+        ubicacion=ubicacion or asunto or "the property",
+    )
+    asunto_resp = asunto if asunto.lower().startswith("re:") else f"Re: {asunto}"
+
+    base_url = settings.OLLAMA_BASE_URL.strip().rstrip("/")
+    api_key = settings.OLLAMA_API_KEY.strip()
+    if not base_url or not api_key or not mensaje_entrante.strip():
+        return asunto_resp, guia_etapa2
+
+    dp_ref = (
+        calcular_cuota_inicial_objetivo_usd(precio_usd)
+        if precio_usd and precio_usd > 0
+        else None
+    )
+    dp_regla = (
+        f"Target down payment is 15% capped at $20,000 USD max (for ${precio_usd:,.0f} -> ${dp_ref:,.0f} USD)."
+        if dp_ref is not None
+        else "Target down payment is 15% of the purchase price, never exceeding $20,000 USD."
+    )
+    system_prompt = (
+        "You are an acquisitions specialist at JeiKeiSolutions LLC replying in English to a US property "
+        "seller or listing agent. Use our 4-stage strategy ONLY as a guide and adapt directly to what they wrote:\n"
+        "1) Acknowledge and answer whatever they asked.\n"
+        "2) Before making an offer, clarify property condition, occupancy (tenant-occupied vs vacant), "
+        "rent-ready timeline, whether they are open to Seller Financing (direct payments with the owner), "
+        "and maximum repayment term in years.\n"
+        "3) Mention we can enroll the property in Section 8 immediately upon agreement to save closing time.\n"
+        f"4) {dp_regla} Any reduction the seller grants on the down payment is their choice and is paid back "
+        "as an extra bonus after full payoff (so they earn property value + bonus + normal interest), "
+        "preferring a 15-20 year term with early payoff / principal curtailment flexibility.\n"
+        "Sign as: Acquisitions Team | " + settings.NEGOTIATION_CONTACT_EMAIL + "\n"
+        "Return ONLY valid JSON with keys \"subject\" and \"body\"."
+    )
+    user_prompt = (
+        f"From: {remitente}\n"
+        f"Subject: {asunto}\n"
+        f"Property: {ubicacion or '(see subject/message)'}\n"
+        f"Incoming message:\n{mensaje_entrante[:3000]}"
+    )
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                f"{base_url}/api/chat",
+                headers={"X-API-Key": api_key, "Content-Type": "application/json"},
+                json={
+                    "model": settings.OLLAMA_MODEL,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "stream": False,
+                    "format": "json",
+                },
+            )
+            resp.raise_for_status()
+            content = resp.json().get("message", {}).get("content", "")
+            parsed = json.loads(content)
+            subj = str(parsed.get("subject") or "").strip() or asunto_resp
+            body = str(parsed.get("body") or "").strip() or guia_etapa2
+            return subj, body
+    except Exception as exc:
+        logger.warning("ollama_contextual_reply_fallback", extra={"error": str(exc)})
+        return asunto_resp, guia_etapa2
 
 
 def construir_mensaje_ingles_vendedor(

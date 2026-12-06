@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.redis_client import redis_client
 from app.db.base import obtener_sessionmaker
 from app.db.uow import UnidadDeTrabajo
+from app.services.imap_inbox_monitor import consumir_imap_inbox
 from app.services.offer_tracker import (
     FirecrawlOfertaTrackerAdapter,
     OfertaTrackerPort,
@@ -72,15 +73,19 @@ async def ejecutar_ciclo(tracker: OfertaTrackerPort, *, limite: int | None = Non
 async def consumir_tracker() -> None:
     logger.info("offer_tracker_inicio", extra={"intervalo": settings.OFERTA_TRACKER_INTERVAL_SEGUNDOS})
     tracker = FirecrawlOfertaTrackerAdapter(build_default_scraper())
-    while True:
-        try:
-            total = await ejecutar_ciclo(tracker)
-            logger.info("offer_tracker_ciclo", extra={"procesadas": total})
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - el proceso debe esperar al siguiente ciclo
-            logger.exception("offer_tracker_ciclo_error", extra={"error": str(exc)})
-        await asyncio.sleep(settings.OFERTA_TRACKER_INTERVAL_SEGUNDOS)
+    imap_task = asyncio.create_task(consumir_imap_inbox())
+    try:
+        while True:
+            try:
+                total = await ejecutar_ciclo(tracker)
+                logger.info("offer_tracker_ciclo", extra={"procesadas": total})
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - el proceso debe esperar al siguiente ciclo
+                logger.exception("offer_tracker_ciclo_error", extra={"error": str(exc)})
+            await asyncio.sleep(settings.OFERTA_TRACKER_INTERVAL_SEGUNDOS)
+    finally:
+        imap_task.cancel()
 
 
 def main() -> None:

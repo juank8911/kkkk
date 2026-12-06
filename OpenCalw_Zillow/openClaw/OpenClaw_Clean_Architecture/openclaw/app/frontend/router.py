@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import re
+from datetime import UTC, datetime
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Query, status
-from fastapi.responses import HTMLResponse
+import httpx
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import HTMLResponse, PlainTextResponse
+from pydantic import BaseModel, Field
 
 from app.api.routes import ingestion
+from app.core.config import settings
 from app.core.redis_client import redis_client
 from app.frontend.markets import MercadoAtractivo, listar_mercados_ordenados
 from app.frontend.sweep_properties import (
@@ -18,6 +24,7 @@ from app.frontend.sweep_properties import (
 )
 from app.models.contracts import BarridoRequest, JobResponse
 from app.services.market_data import fuentes_directas_mercado
+from app.services.negotiation_reporter import construir_correo_etapa_vendedor
 
 logger = logging.getLogger("OpenClaw.Panel")
 
@@ -115,3 +122,164 @@ async def listar_propiedades_barrido_panel(job_id: UUID) -> PropiedadesBarridoRe
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="No se pudieron consultar las propiedades del barrido en PostgreSQL",
         ) from exc
+
+
+WA_MESSAGES_KEY = "openclaw:wa:messages"
+_E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
+
+
+class WhatsAppEnviarRequest(BaseModel):
+    to: str = Field(..., min_length=8, max_length=24)
+    message: str = Field(..., min_length=1, max_length=4096)
+    property_label: str = Field(default="", max_length=200)
+    force_live: bool = False
+
+
+class WhatsAppBorradorRequest(BaseModel):
+    etapa: int = Field(default=1, ge=1, le=4)
+    ubicacion: str = Field(default="2055 Burnham Ave, Memphis, TN 38127", max_length=240)
+    contacto_vendedor: str = Field(default="", max_length=120)
+    precio_usd: float = Field(default=65000.0, ge=0.0)
+
+
+@router.get("/panel/api/whatsapp/estado", summary="Estado e historial de WhatsApp Business")
+async def whatsapp_estado_panel() -> dict[str, object]:
+    """Devuelve estado seguro de WhatsApp Cloud API y últimos 50 mensajes sin exponer tokens."""
+    crudos = await redis_client.lrange(WA_MESSAGES_KEY, 0, 49)
+    mensajes: list[dict[str, object]] = []
+    for item in crudos:
+        texto = item.decode("utf-8") if isinstance(item, bytes) else str(item)
+        try:
+            mensajes.append(json.loads(texto))
+        except ValueError:
+            continue
+    return {
+        "configured": bool(
+            settings.WHATSAPP_PHONE_NUMBER_ID.strip() and settings.WHATSAPP_ACCESS_TOKEN.strip()
+        ),
+        "phone_number": settings.OPENCLAW_CORP_PHONE_E164,
+        "phone_number_id": settings.WHATSAPP_PHONE_NUMBER_ID,
+        "waba_id": settings.WHATSAPP_BUSINESS_ACCOUNT_ID,
+        "mode": settings.OPENCLAW_OUTREACH_MODE,
+        "mensajes": mensajes,
+    }
+
+
+@router.post("/panel/api/whatsapp/borrador", summary="Genera borrador guía por etapa para WhatsApp")
+async def whatsapp_borrador_panel(payload: WhatsAppBorradorRequest) -> dict[str, str]:
+    """Genera el mensaje guía en inglés según etapa (1..4) y regla 15% máx $20,000."""
+    asunto, cuerpo = construir_correo_etapa_vendedor(
+        etapa=payload.etapa,
+        ubicacion=payload.ubicacion.strip() or "the property",
+        contacto_vendedor=payload.contacto_vendedor.strip() or None,
+        precio_publicado_usd=payload.precio_usd,
+        precio_oferta_usd=payload.precio_usd,
+    )
+    return {"asunto": asunto, "mensaje": cuerpo}
+
+
+@router.post("/panel/api/whatsapp/enviar", summary="Envía o simula un mensaje por WhatsApp Cloud API")
+async def whatsapp_enviar_panel(payload: WhatsAppEnviarRequest) -> dict[str, object]:
+    """Despacha un mensaje de texto por WhatsApp Cloud API (o simula si está en modo sandbox)."""
+    destino = payload.to.strip()
+    if not _E164_RE.match(destino):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El número destino debe estar en formato E.164 (ej: +19015550199).",
+        )
+
+    phone_id = settings.WHATSAPP_PHONE_NUMBER_ID.strip()
+    token = settings.WHATSAPP_ACCESS_TOKEN.strip()
+    usar_live = payload.force_live or settings.OPENCLAW_OUTREACH_MODE == "live"
+
+    registro: dict[str, object] = {
+        "id": f"wa-{uuid4().hex[:10]}",
+        "direction": "outbound",
+        "to": destino,
+        "from": settings.OPENCLAW_CORP_PHONE_E164,
+        "property_label": payload.property_label.strip(),
+        "message": payload.message.strip(),
+        "timestamp": datetime.now(UTC).isoformat(),
+        "mode": "live" if usar_live else "sandbox",
+        "status": "simulated_sandbox",
+        "provider_message_id": None,
+        "error": None,
+    }
+
+    if usar_live:
+        if not phone_id or not token:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Faltan WHATSAPP_PHONE_NUMBER_ID o WHATSAPP_ACCESS_TOKEN en el servidor.",
+            )
+        url = f"https://graph.facebook.com/v21.0/{phone_id}/messages"
+        body = {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": destino.lstrip("+"),
+            "type": "text",
+            "text": {"preview_url": False, "body": payload.message.strip()},
+        }
+        try:
+            async with httpx.AsyncClient(timeout=20.0) as client:
+                resp = await client.post(
+                    url,
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                    json=body,
+                )
+            data = resp.json()
+            if resp.status_code >= 400:
+                err_msg = str((data.get("error") or {}).get("message") or data)
+                registro["status"] = "error"
+                registro["error"] = err_msg
+            else:
+                msgs = data.get("messages") or []
+                registro["status"] = "sent"
+                registro["provider_message_id"] = msgs[0].get("id") if msgs else ""
+        except Exception as exc:
+            registro["status"] = "error"
+            registro["error"] = str(exc)
+
+    await redis_client.lpush(WA_MESSAGES_KEY, json.dumps(registro))
+    await redis_client.ltrim(WA_MESSAGES_KEY, 0, 99)
+    return registro
+
+
+@router.get("/panel/api/whatsapp/webhook", summary="Verificación de webhook de Meta WhatsApp")
+async def whatsapp_webhook_verify(request: Request) -> PlainTextResponse:
+    """Responde al challenge de suscripción de webhooks de Meta."""
+    params = request.query_params
+    mode = params.get("hub.mode")
+    token = params.get("hub.verify_token")
+    challenge = params.get("hub.challenge") or ""
+    expected = settings.TG_WEBHOOK_SECRET.strip() or "openclaw-wa-verify"
+    if mode == "subscribe" and token == expected:
+        return PlainTextResponse(content=challenge, status_code=200)
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token de verificación inválido")
+
+
+@router.post("/panel/api/whatsapp/webhook", summary="Recepción de mensajes entrantes de WhatsApp")
+async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
+    """Registra mensajes entrantes de WhatsApp en Redis para mostrarlos en la vista del panel."""
+    payload = await request.json()
+    for entry in payload.get("entry") or []:
+        for change in entry.get("changes") or []:
+            val = change.get("value") or {}
+            for msg in val.get("messages") or []:
+                texto = ((msg.get("text") or {}).get("body") or "").strip()
+                registro = {
+                    "id": str(msg.get("id") or f"wa-in-{uuid4().hex[:8]}"),
+                    "direction": "inbound",
+                    "to": settings.OPENCLAW_CORP_PHONE_E164,
+                    "from": f"+{str(msg.get('from') or '').lstrip('+')}",
+                    "property_label": "",
+                    "message": texto or f"[{msg.get('type', 'media')}]",
+                    "timestamp": datetime.now(UTC).isoformat(),
+                    "mode": "live",
+                    "status": "received",
+                    "provider_message_id": str(msg.get("id") or ""),
+                    "error": None,
+                }
+                await redis_client.lpush(WA_MESSAGES_KEY, json.dumps(registro))
+                await redis_client.ltrim(WA_MESSAGES_KEY, 0, 99)
+    return {"status": "ok"}

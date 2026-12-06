@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     AUTO_SWEEP_PLATFORMS: str = "zillow,realtor,redfin"
     AUTO_SWEEP_LOCK_TTL_SEGUNDOS: int = Field(default=21600, ge=300)
     NEGOTIATION_LANGUAGE: str = "en-US"
+    NEGOTIATION_DOWN_PAYMENT_PCT: float = Field(default=0.15, ge=0.0, le=1.0)
+    NEGOTIATION_DOWN_PAYMENT_CAP_USD: float = Field(default=20000.0, ge=0.0)
     NEGOTIATION_DOWN_PAYMENT_MIN_USD: float = Field(default=5000.0, ge=0.0)
     NEGOTIATION_DOWN_PAYMENT_MAX_USD: float = Field(default=7000.0, ge=0.0)
     NEGOTIATION_BONUS_EXTRA_MONTHS: int = Field(default=6, ge=0, le=36)
@@ -92,10 +94,17 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_USE_SSL: bool = True
     SMTP_USE_TLS: bool = False
+    IMAP_HOST: str = "imappro.zoho.com"
+    IMAP_PORT: int = Field(default=993, ge=1, le=65535)
+    IMAP_POLL_ENABLED: bool = True
+    IMAP_POLL_INTERVAL_SEGUNDOS: int = Field(default=14400, ge=60)
     TELNYX_API_KEY: str = ""
     TELNYX_PHONE_NUMBER: str = ""
     TELNYX_MESSAGING_PROFILE_ID: str = ""
     TELNYX_CONNECTION_ID: str = ""
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_BUSINESS_ACCOUNT_ID: str = ""
+    WHATSAPP_ACCESS_TOKEN: str = ""
 
     FIRECRAWL_API_KEY: str = ""
     OPENCLAW_API_KEY: str = ""

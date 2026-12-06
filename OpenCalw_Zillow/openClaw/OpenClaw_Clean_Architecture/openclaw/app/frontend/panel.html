@@ -364,6 +364,72 @@
         width: 100%;
       }
     }
+
+    .view-tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+    }
+
+    .view-tab {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .view-tab.active {
+      background: var(--accent);
+      color: #082f49;
+      border-color: var(--accent);
+    }
+
+    .wa-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 900px) {
+      .wa-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .wa-textarea {
+      width: 100%;
+      min-height: 180px;
+      background: #020617;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      box-sizing: border-box;
+      resize: vertical;
+    }
+
+    .wa-msg-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+
+    .wa-msg-card {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+    }
   </style>
 </head>
 
@@ -386,6 +452,12 @@
   </header>
 
   <main>
+    <div class="view-tabs" role="tablist" aria-label="Vistas del panel">
+      <button id="tab-jobs" type="button" class="view-tab active">📊 Jobs y Mercados</button>
+      <button id="tab-whatsapp" type="button" class="view-tab">💬 WhatsApp Business</button>
+    </div>
+
+    <div id="view-jobs">
     <div class="grid">
       <section class="panel" aria-label="Lista de jobs">
         <h2>Jobs recientes</h2>
@@ -454,6 +526,54 @@
         </table>
       </div>
     </section>
+    </div>
+
+    <div id="view-whatsapp" style="display: none;">
+      <section class="panel" style="margin-bottom: 16px;">
+        <div class="markets-header" style="margin-bottom: 0;">
+          <div>
+            <h2 style="margin-bottom: 4px;">WhatsApp Business Cloud API</h2>
+            <div id="wa-config-status" class="muted">Cargando estado de WhatsApp...</div>
+          </div>
+          <button id="btn-wa-refresh" type="button">Actualizar</button>
+        </div>
+      </section>
+
+      <div class="wa-grid">
+        <section class="panel" aria-label="Enviar mensaje WhatsApp">
+          <h2>Redactar mensaje a vendedor / agente</h2>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <input id="wa-to" type="text" placeholder="Teléfono destino E.164 (ej: +19015550199)" />
+            <input id="wa-property" type="text" placeholder="Propiedad (ej: 912 W Genesee St, Flint, MI)" />
+            <div class="controls">
+              <select id="wa-stage">
+                <option value="1">Guía Etapa 1 — Apertura cordial (sin oferta)</option>
+                <option value="2">Guía Etapa 2 — Estado físico y ocupación</option>
+                <option value="3">Guía Etapa 3 — Tiempo habitable, Section 8 y Seller Financing</option>
+                <option value="4">Guía Etapa 4 — Oferta Seller Financing (15% máx. $20k)</option>
+              </select>
+              <input id="wa-price" type="number" value="65000" min="0" step="1000" style="width: 120px;" title="Precio referencia USD" />
+              <button id="btn-wa-draft" type="button">Cargar guía</button>
+            </div>
+            <textarea id="wa-message" class="wa-textarea" placeholder="Escribe o adapta el mensaje en inglés..."></textarea>
+            <div class="controls" style="justify-content: space-between;">
+              <label class="muted" style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                <input id="wa-force-live" type="checkbox" /> Forzar envío real (live)
+              </label>
+              <button id="btn-wa-send" type="button">Enviar por WhatsApp</button>
+            </div>
+            <div id="wa-send-feedback" class="muted"></div>
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Historial WhatsApp">
+          <h2>Historial de mensajes WhatsApp</h2>
+          <div id="wa-messages-list" class="wa-msg-list">
+            <div class="muted">Sin mensajes registrados todavía.</div>
+          </div>
+        </section>
+      </div>
+    </div>
   </main>
 
   <div id="job-properties-modal" class="modal-backdrop" role="dialog" aria-modal="true"
@@ -1035,6 +1155,118 @@
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") closeSweepPropertiesModal();
     });
+
+    function switchPanelView(viewName) {
+      const jobsEl = document.getElementById("view-jobs");
+      const waEl = document.getElementById("view-whatsapp");
+      const tabJobs = document.getElementById("tab-jobs");
+      const tabWa = document.getElementById("tab-whatsapp");
+      if (viewName === "whatsapp") {
+        jobsEl.style.display = "none";
+        waEl.style.display = "block";
+        tabJobs.classList.remove("active");
+        tabWa.classList.add("active");
+        loadWhatsAppState();
+      } else {
+        waEl.style.display = "none";
+        jobsEl.style.display = "block";
+        tabWa.classList.remove("active");
+        tabJobs.classList.add("active");
+      }
+    }
+
+    async function loadWhatsAppState() {
+      const statusEl = document.getElementById("wa-config-status");
+      const listEl = document.getElementById("wa-messages-list");
+      try {
+        const res = await fetch("/panel/api/whatsapp/estado");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        statusEl.textContent =
+          `Número: ${data.phone_number || "N/A"} · Phone ID: ${data.phone_number_id || "N/A"} · ` +
+          `WABA: ${data.waba_id || "N/A"} · Token: ${data.configured ? "Configurado" : "Falta"} · ` +
+          `Modo por defecto: ${data.mode}`;
+
+        const msgs = data.mensajes || [];
+        if (!msgs.length) {
+          listEl.innerHTML = `<div class="muted">Sin mensajes registrados todavía.</div>`;
+          return;
+        }
+        listEl.innerHTML = msgs.map((m) => {
+          const dir = m.direction === "inbound" ? "📥 Entrante" : "📤 Saliente";
+          const peer = m.direction === "inbound" ? m.from : m.to;
+          const err = m.error ? `<div style="color: var(--err); margin-top: 4px;">Error: ${escapeHtml(m.error)}</div>` : "";
+          const prop = m.property_label ? ` · <strong>${escapeHtml(m.property_label)}</strong>` : "";
+          return `
+            <div class="wa-msg-card">
+              <div class="muted" style="margin-bottom: 4px;">
+                ${dir} · ${escapeHtml(peer || "")}${prop} · <span class="badge">${escapeHtml(m.status || "")}</span>
+                · ${escapeHtml((m.timestamp || "").slice(0, 19).replace("T", " "))}
+              </div>
+              <div style="white-space: pre-wrap;">${escapeHtml(m.message || "")}</div>
+              ${err}
+            </div>
+          `;
+        }).join("");
+      } catch (err) {
+        statusEl.textContent = `Error cargando estado de WhatsApp: ${err.message}`;
+      }
+    }
+
+    async function loadWhatsAppDraft() {
+      const etapa = Number(document.getElementById("wa-stage").value || 1);
+      const ubicacion = document.getElementById("wa-property").value.trim() || "the property";
+      const precio = Number(document.getElementById("wa-price").value || 65000);
+      const feedbackEl = document.getElementById("wa-send-feedback");
+      feedbackEl.textContent = "Generando guía...";
+      try {
+        const res = await fetch("/panel/api/whatsapp/borrador", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ etapa, ubicacion, precio_usd: precio }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        document.getElementById("wa-message").value = data.mensaje || "";
+        feedbackEl.textContent = `Guía de Etapa ${etapa} cargada. Adáptala antes de enviar.`;
+      } catch (err) {
+        feedbackEl.textContent = `Error generando guía: ${err.message}`;
+      }
+    }
+
+    async function sendWhatsAppMessage() {
+      const to = document.getElementById("wa-to").value.trim();
+      const property_label = document.getElementById("wa-property").value.trim();
+      const message = document.getElementById("wa-message").value.trim();
+      const force_live = document.getElementById("wa-force-live").checked;
+      const feedbackEl = document.getElementById("wa-send-feedback");
+      if (!to || !message) {
+        feedbackEl.textContent = "Ingresa el teléfono destino (+1...) y el mensaje.";
+        return;
+      }
+      feedbackEl.textContent = "Enviando...";
+      try {
+        const res = await fetch("/panel/api/whatsapp/enviar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ to, message, property_label, force_live }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        feedbackEl.textContent = data.error
+          ? `Error Meta (${data.status}): ${data.error}`
+          : `Mensaje registrado (${data.status}${data.provider_message_id ? " · " + data.provider_message_id : ""}).`;
+        await loadWhatsAppState();
+      } catch (err) {
+        feedbackEl.textContent = `Error al enviar: ${err.message}`;
+      }
+    }
+
+    document.getElementById("tab-jobs").addEventListener("click", () => switchPanelView("jobs"));
+    document.getElementById("tab-whatsapp").addEventListener("click", () => switchPanelView("whatsapp"));
+    document.getElementById("btn-wa-refresh").addEventListener("click", loadWhatsAppState);
+    document.getElementById("btn-wa-draft").addEventListener("click", loadWhatsAppDraft);
+    document.getElementById("btn-wa-send").addEventListener("click", sendWhatsAppMessage);
 
     loadMarkets();
     loadRecentJobs();

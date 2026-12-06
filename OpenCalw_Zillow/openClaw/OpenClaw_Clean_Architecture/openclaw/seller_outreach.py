@@ -162,6 +162,49 @@ async def smtp_email_transport(req: OutreachDispatchRequest) -> dict[str, Any]:
     return {"message_id": msg_id}
 
 
+def _enviar_whatsapp_cloud_sync(req: OutreachDispatchRequest) -> str:
+    """Envía un mensaje de texto vía Meta WhatsApp Business Cloud API."""
+    phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+    token = os.getenv("WHATSAPP_ACCESS_TOKEN", "").strip()
+    if not phone_id or not token:
+        raise RuntimeError(
+            "Faltan WHATSAPP_PHONE_NUMBER_ID o WHATSAPP_ACCESS_TOKEN para enviar WhatsApp en modo live."
+        )
+    destino = req.vendedor.whatsapp_destino()
+    if not destino:
+        raise ValueError("El vendedor no tiene número de WhatsApp válido.")
+
+    url = f"https://graph.facebook.com/v21.0/{phone_id}/messages"
+    payload = json.dumps(
+        {
+            "messaging_product": "whatsapp",
+            "recipient_type": "individual",
+            "to": destino.lstrip("+"),
+            "type": "text",
+            "text": {"preview_url": False, "body": req.mensaje_o_guion},
+        }
+    ).encode("utf-8")
+    http_req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(http_req, timeout=20) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    msgs = data.get("messages") or []
+    return str(msgs[0].get("id") or "") if msgs else ""
+
+
+async def whatsapp_cloud_transport(req: OutreachDispatchRequest) -> dict[str, Any]:
+    """Transporte asíncrono por defecto para envío de WhatsApp Business Cloud API."""
+    msg_id = await asyncio.to_thread(_enviar_whatsapp_cloud_sync, req)
+    return {"message_id": msg_id}
+
+
 class CorporateIdentityConfig:
     """Identidad corporativa configurable por variables de entorno."""
 
@@ -202,7 +245,7 @@ class SellerOutreachComposer:
         vendedor: SellerContact,
         propiedad: PropertyOutreachBrief,
         etapa: int = 1,
-        down_payment_estandar_usd: float = 15000.0,
+        down_payment_estandar_usd: float | None = None,
         down_payment_propuesto_usd: float = 5000.0,
     ) -> tuple[str, str]:
         c = canal.strip().lower()
@@ -275,8 +318,10 @@ class SellerOutreachComposer:
 
             # etapa == 4: oferta formal con desglose numérico exacto
             precio_oferta = propiedad.oferta_objetivo_usd
-            dp_std = max(down_payment_estandar_usd, down_payment_propuesto_usd)
-            dp_low = min(down_payment_propuesto_usd, precio_oferta)
+            dp_calculado = min(round(precio_oferta * 0.15, 2), 20000.0) if precio_oferta > 0 else 15000.0
+            dp_base = down_payment_estandar_usd if down_payment_estandar_usd is not None else dp_calculado
+            dp_std = min(max(dp_base, down_payment_propuesto_usd), 20000.0)
+            dp_low = min(down_payment_propuesto_usd, precio_oferta, dp_std)
             saldo_financiado = max(0.0, precio_oferta - dp_low)
             bono_extra = max(0.0, dp_std - dp_low)
             total_vendedor = dp_low + saldo_financiado + bono_extra
@@ -347,7 +392,7 @@ class SellerOutreachComposer:
         propiedad: PropertyOutreachBrief,
         historial_conversacion: list[dict[str, str]],
         etapa_sugerida: int = 1,
-        down_payment_estandar_usd: float = 10000.0,
+        down_payment_estandar_usd: float | None = None,
         down_payment_propuesto_usd: float = 5000.0,
     ) -> tuple[str, str]:
         """Usa el modelo de IA para adaptar el mensaje al contexto real de la conversación.
@@ -382,7 +427,8 @@ class SellerOutreachComposer:
             "Use the provided stage guide ONLY as a strategic reference — DO NOT copy it robotically. "
             "Read the conversation history carefully: acknowledge what the seller already answered, "
             "do not repeat answered questions, answer any specific questions they asked, and keep a warm, respectful tone. "
-            "Never invent property facts or numbers. If presenting an offer, keep exact numbers, explain that "
+            "Never invent property facts or numbers. If presenting an offer, keep exact numbers, target a "
+            "15% down payment capped at $20,000 USD maximum (never exceed $20,000 USD), explain that "
             "down-payment reduction is the seller's choice and becomes a post-payoff bonus so the seller earns "
             "the full value of the house plus the extra bonus plus normal interest, "
             "and mention the 15-20 year term with extra principal / early payoff flexibility. "
@@ -447,7 +493,9 @@ class SellerOutreachGuard:
         self.identity.validar()
         self.composer = SellerOutreachComposer(self.identity)
         self._transports: dict[str, TransportFn] = (
-            dict(transports) if transports is not None else {"email": smtp_email_transport}
+            dict(transports)
+            if transports is not None
+            else {"email": smtp_email_transport, "whatsapp": whatsapp_cloud_transport}
         )
         self._pending: dict[str, tuple[OutreachDispatchRequest, str, float]] = {}
         self._audit_log: list[dict[str, Any]] = []

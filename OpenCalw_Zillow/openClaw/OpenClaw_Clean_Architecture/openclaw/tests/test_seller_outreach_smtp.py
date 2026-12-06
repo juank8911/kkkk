@@ -201,3 +201,62 @@ class TestSellerOutreachSmtp(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(subj_ai, "Re: 2055 Burnham Ave")
         self.assertIn("roof is new", body_ai)
+
+    def test_cuota_inicial_15_porciento_con_tope_20000_usd(self) -> None:
+        composer = SellerOutreachComposer(CorporateIdentityConfig())
+        prop_200k = PropertyOutreachBrief(
+            propiedad_id="prop-200k",
+            direccion="100 Main St",
+            ciudad_estado="Memphis, TN 38104",
+            precio_listado_usd=200000.0,
+            oferta_objetivo_usd=200000.0,
+            renta_hud_fmr_mensual=1800.0,
+        )
+        # 15% de $200,000 = $30,000 -> tope máximo $20,000 USD
+        _, body = composer.construir_borrador(
+            canal="email",
+            vendedor=self.vendedor,
+            propiedad=prop_200k,
+            etapa=4,
+            down_payment_propuesto_usd=5000.0,
+        )
+        self.assertIn("Standard Down Payment: $20,000 USD", body)
+        self.assertIn("Lowered at Closing to: $5,000 USD", body)
+        self.assertIn("Post-Payoff Bonus: $15,000 USD", body)
+
+    async def test_live_whatsapp_dispatches_via_meta_cloud_api(self) -> None:
+        vendedor_wa = SellerContact(
+            nombre="Laura Agent",
+            telefono_e164="+18105550123",
+            rol="listing_agent",
+        )
+        env = {
+            "OPENCLAW_OUTREACH_MODE": "live",
+            "OPENCLAW_TELEGRAM_ALLOWED_CHAT_IDS": "12345",
+            "WHATSAPP_PHONE_NUMBER_ID": "1476603612207341",
+            "WHATSAPP_ACCESS_TOKEN": "test-wa-token",
+        }
+        fake_resp = MagicMock()
+        fake_resp.read.return_value = b'{"messages": [{"id": "wamid.HBgLMQ=="}]}'
+        fake_cm = MagicMock()
+        fake_cm.__enter__.return_value = fake_resp
+        fake_cm.__exit__.return_value = False
+
+        with (
+            patch.dict(os.environ, env, clear=False),
+            patch("seller_outreach.urllib.request.urlopen", return_value=fake_cm) as mock_open,
+        ):
+            guard = SellerOutreachGuard()
+            req = await guard.solicitar_contacto(
+                canal="whatsapp",
+                vendedor=vendedor_wa,
+                propiedad=self.propiedad,
+                chat_id="12345",
+            )
+            token = req["confirm_command"].split()[-1]
+            res = await guard.confirmar_contacto(token=token, chat_id="12345")
+
+        self.assertEqual(res.estado, "dispatched")
+        self.assertTrue(res.contacted_external)
+        self.assertEqual(res.provider_message_id, "wamid.HBgLMQ==")
+        mock_open.assert_called_once()
