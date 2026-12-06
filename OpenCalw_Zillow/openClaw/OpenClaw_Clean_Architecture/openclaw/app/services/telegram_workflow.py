@@ -31,7 +31,7 @@ from app.orchestrator.nodes.telegram_alert import (
     extraer_contacto_vendedor,
 )
 from app.services.negotiation_reporter import (
-    construir_mensaje_ingles_vendedor,
+    construir_correo_etapa_vendedor,
     construir_respuesta_ingles_vendedor,
     consultar_negociaciones_y_generar_reporte,
     estrategia_seller_financing_resumen,
@@ -115,15 +115,17 @@ def construir_borrador_negociacion(
     contacto_vendedor: str,
     sin_condiciones: bool = True,
 ) -> str:
-    """Genera el borrador inicial en inglés (Seller Financing $5k–$7k + bono 6 cuotas)."""
-    return construir_mensaje_ingles_vendedor(
+    """Genera el primer mensaje de contacto (Etapa 1: apertura sin oferta prematura)."""
+    _, cuerpo = construir_correo_etapa_vendedor(
+        etapa=1,
         ubicacion=ubicacion,
         url_origen=url_origen,
+        contacto_vendedor=contacto_vendedor,
         precio_publicado_usd=precio_publicado_usd,
         precio_oferta_usd=precio_oferta_usd,
         condiciones_extra=None if sin_condiciones else condiciones,
-        contacto_vendedor=contacto_vendedor,
     )
+    return cuerpo
 
 
 async def _cargar_propiedad(propiedad_id: UUID) -> Propiedad | None:
@@ -434,8 +436,8 @@ async def procesar_interaccion_telegram(
                 "✍️ Escribe condiciones adicionales si deseas ajustar algo "
                 "(ej: precio objetivo, días de cierre, reparaciones).\n"
                 "Si no escribes ninguna condición, pulsa 'Iniciar tal cual' o escribe "
-                "'continuar' para generar el primer mensaje en inglés con Seller Financing "
-                "($5,000–$7,000 inicial + bono de 6 cuotas extra)."
+                "'continuar' para generar el primer mensaje de contacto en inglés "
+                "(Etapa 1: apertura y disponibilidad, antes de hacer oferta)."
             )
             botones_prompt = {
                 "inline_keyboard": [
