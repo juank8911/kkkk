@@ -505,6 +505,25 @@ async def procesar_interaccion_telegram(
             await bot.send_message(chat_id, "✖️ Inicio de negociación cancelado.")
             return {"status": "negociacion_cancelada"}
 
+        if accion == "add_email":
+            async with sessionmaker() as session:
+                prop = await session.get(Propiedad, prop_id)
+            if prop is None:
+                await bot.answer_callback_query(cb_id, "Propiedad no encontrada")
+                return {"status": "propiedad_no_encontrada"}
+            try:
+                await redis_client.set(f"tg:pending_email:{chat_id}", str(prop.id), ex=600)
+            except Exception as exc:
+                logger.warning("redis_pending_email_error", extra={"error": str(exc)})
+            await bot.answer_callback_query(cb_id, "Envía el correo del vendedor")
+            await bot.send_message(
+                chat_id,
+                f"📧 Escribe ahora el correo electrónico del vendedor/agente para:\n"
+                f"🏠 {prop.ubicacion}\n"
+                f"ID: {prop.id}",
+            )
+            return {"status": "esperando_correo_vendedor", "propiedad_id": str(prop.id)}
+
         await bot.answer_callback_query(cb_id, "Acción desconocida")
         return {"status": "callback_ignorado"}
 
@@ -518,6 +537,40 @@ async def procesar_interaccion_telegram(
     if texto.startswith("/"):
         res_cmd = await _manejar_comando_texto(chat_id, texto, bot=bot)
         return res_cmd if res_cmd is not None else {"status": "sin_accion"}
+
+    pending_email_prop_id: str | None = None
+    try:
+        raw_pid = await redis_client.get(f"tg:pending_email:{chat_id}")
+        if raw_pid:
+            pending_email_prop_id = raw_pid.decode() if isinstance(raw_pid, bytes) else str(raw_pid)
+    except Exception:
+        pending_email_prop_id = None
+
+    if pending_email_prop_id:
+        import re as _re
+        correo = texto.strip()
+        if not _re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", correo):
+            await bot.send_message(chat_id, "❌ Correo inválido. Envíalo con formato usuario@dominio.com.")
+            return {"status": "correo_invalido"}
+        try:
+            prop_uuid = UUID(pending_email_prop_id)
+            async with sessionmaker() as session:
+                prop = await session.get(Propiedad, prop_uuid)
+                if prop is not None:
+                    datos = dict(prop.datos_mercado or {})
+                    datos["seller_email"] = correo
+                    prop.datos_mercado = datos
+                    await session.commit()
+            await redis_client.delete(f"tg:pending_email:{chat_id}")
+            await bot.send_message(
+                chat_id,
+                f"✅ Correo guardado para {prop.ubicacion if prop else pending_email_prop_id}: {correo}",
+            )
+            return {"status": "correo_guardado", "propiedad_id": pending_email_prop_id, "email": correo}
+        except Exception as exc:
+            logger.warning("guardar_correo_error", extra={"error": str(exc)})
+            await bot.send_message(chat_id, "❌ No se pudo guardar el correo. Intenta de nuevo.")
+            return {"status": "error_guardando_correo"}
 
     pendiente = await _leer_pendiente(chat_id)
     if pendiente is None:

@@ -79,6 +79,19 @@ class Settings(BaseSettings):
     NEGOTIATION_REPORT_HOUR: int = Field(default=11, ge=0, le=23)
     NEGOTIATION_REPORT_MINUTE: int = Field(default=0, ge=0, le=59)
     NEGOTIATION_REPORT_TZ: str = "America/New_York"
+    NEGOTIATION_CONTACT_EMAIL: str = "acquisitions@jeikeisolutions.com"
+    OPENCLAW_OUTREACH_MODE: Literal["sandbox", "live"] = "sandbox"
+    OPENCLAW_CORP_COMPANY: str = "JeiKeiSolutions LLC"
+    OPENCLAW_CORP_SENDER_NAME: str = "Juan Guzman | Acquisitions"
+    OPENCLAW_CORP_EMAIL: str = "acquisitions@jeikeisolutions.com"
+    OPENCLAW_CORP_REPLY_TO: str = "acquisitions@jeikeisolutions.com"
+    OPENCLAW_CORP_PHONE_E164: str = "+13075550140"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = Field(default=465, ge=1, le=65535)
+    SMTP_USER: str = "acquisitions@jeikeisolutions.com"
+    SMTP_PASSWORD: str = ""
+    SMTP_USE_SSL: bool = True
+    SMTP_USE_TLS: bool = False
 
     FIRECRAWL_API_KEY: str = ""
     OPENCLAW_API_KEY: str = ""

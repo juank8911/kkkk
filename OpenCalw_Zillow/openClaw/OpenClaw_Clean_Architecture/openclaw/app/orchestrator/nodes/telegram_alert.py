@@ -108,6 +108,11 @@ def construir_botones_oportunidad(state: dict[str, Any]) -> dict[str, Any] | Non
                 {"text": "❌ Rechazar", "callback_data": f"rec:{prop_id}"},
             ]
         )
+        filas.append(
+            [
+                {"text": "📧 Agregar correo", "callback_data": f"add_email:{prop_id}"},
+            ]
+        )
     if url_origen.startswith(("https://", "http://")):
         filas.append([{"text": "🔗 Ver publicación", "url": url_origen}])
     return {"inline_keyboard": filas} if filas else None
@@ -269,6 +274,18 @@ def formatear_alerta_oportunidad(state: dict[str, Any], *, ficha_url: str) -> st
         lineas.append(f"Foto {idx}: {foto}")
 
     lineas.append(f"Ficha: {ficha_url}")
+
+    from app.services.negotiation_reporter import construir_correo_etapa_vendedor
+
+    _, msg_etapa1 = construir_correo_etapa_vendedor(
+        etapa=1,
+        ubicacion=str(ubicacion),
+        url_origen=url_origen,
+        contacto_vendedor=contacto,
+    )
+    lineas.append("")
+    lineas.append("Primer mensaje (Etapa 1 — listo para enviar al vendedor/portal):")
+    lineas.append(msg_etapa1)
     return "\n".join(lineas)
 
 

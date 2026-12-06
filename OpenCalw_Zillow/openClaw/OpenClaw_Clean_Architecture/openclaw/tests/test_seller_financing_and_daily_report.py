@@ -57,6 +57,7 @@ def test_mensaje_inicial_vendedor_en_ingles_con_seller_financing_y_bono_6_meses(
     assert "after the full payoff" in msg
     assert "Non-binding inquiry draft" in msg
     assert "2055 Burnham Ave, Memphis, TN 38127" in msg
+    assert "acquisitions@jeikeisolutions.com" in msg
 
 
 def test_respuesta_al_vendedor_en_ingles_y_proteccion_fair_housing() -> None:
@@ -76,6 +77,7 @@ def test_respuesta_al_vendedor_en_ingles_y_proteccion_fair_housing() -> None:
     assert "$5,000 and $7,000 USD" in respuesta
     assert "6 additional monthly payments" in respuesta
     assert "25-day closing timeline" in respuesta
+    assert "acquisitions@jeikeisolutions.com" in respuesta
 
 
 def test_generar_reporte_negociaciones_resume_activas_y_comunicaciones() -> None:

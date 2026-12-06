@@ -106,7 +106,9 @@ async def test_alerta_telegram_incluye_url_publicacion_fotos_y_botones_aprobar_r
     assert botones is not None
     assert botones["inline_keyboard"][0][0]["callback_data"] == f"apr:{prop_id}"
     assert botones["inline_keyboard"][0][1]["callback_data"] == f"rec:{prop_id}"
-    assert botones["inline_keyboard"][1][0]["url"] == url
+    assert botones["inline_keyboard"][1][0]["callback_data"] == f"add_email:{prop_id}"
+    assert botones["inline_keyboard"][-1][0]["url"] == url
+    assert "Primer mensaje (Etapa 1" in texto
 
     spy = _SpyTelegramBot()
     res = await nodo_alerta_telegram(

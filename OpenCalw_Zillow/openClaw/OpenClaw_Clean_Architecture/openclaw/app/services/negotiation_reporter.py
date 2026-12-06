@@ -58,6 +58,156 @@ def estrategia_seller_financing_resumen() -> str:
     )
 
 
+def _firma_contacto_vendedor(correo_contacto: str | None = None) -> list[str]:
+    """Construye el bloque de firma en inglés con el correo empresarial de adquisiciones."""
+    email = (
+        correo_contacto
+        if correo_contacto is not None
+        else settings.NEGOTIATION_CONTACT_EMAIL
+    ).strip()
+    if email:
+        return ["Best regards,", f"Acquisitions Team | {email}"]
+    return ["Best regards,"]
+
+
+ETAPAS_COMUNICACION_VENDEDOR: tuple[str, ...] = (
+    "apertura",
+    "estado_y_ocupacion",
+    "habitabilidad_y_section8",
+    "oferta_seller_financing",
+)
+
+
+def construir_correo_etapa_vendedor(
+    *,
+    etapa: int,
+    ubicacion: str,
+    url_origen: str = "",
+    contacto_vendedor: str | None = None,
+    precio_publicado_usd: float | None = None,
+    precio_oferta_usd: float | None = None,
+    down_payment_min_usd: float | None = None,
+    down_payment_max_usd: float | None = None,
+    descuento_down_payment_usd: float | None = None,
+    bonus_extra_months: int | None = None,
+    condiciones_extra: str | None = None,
+    correo_contacto: str | None = None,
+) -> tuple[str, str]:
+    """Genera el asunto y cuerpo en inglés según la etapa de relación con el vendedor.
+
+    Etapas:
+    1. apertura: primer contacto cordial sin oferta económica.
+    2. estado_y_ocupacion: consulta condición física, si está arrendada o vacía y situación.
+    3. habitabilidad_y_section8: consulta tiempo para estar habitable y propone avanzar con Section 8.
+    4. oferta_seller_financing: presenta oferta con cuota inicial baja y bono extra post-pago.
+    """
+    if etapa not in (1, 2, 3, 4):
+        raise ValueError(f"Etapa inválida: {etapa}. Debe ser 1, 2, 3 o 4.")
+
+    saludo = f"Hello {contacto_vendedor}," if contacto_vendedor else "Hello,"
+    dp_min = (
+        down_payment_min_usd
+        if down_payment_min_usd is not None
+        else settings.NEGOTIATION_DOWN_PAYMENT_MIN_USD
+    )
+    dp_max = (
+        down_payment_max_usd
+        if down_payment_max_usd is not None
+        else settings.NEGOTIATION_DOWN_PAYMENT_MAX_USD
+    )
+    bonus_m = (
+        bonus_extra_months
+        if bonus_extra_months is not None
+        else settings.NEGOTIATION_BONUS_EXTRA_MONTHS
+    )
+    ref_url = f" ({url_origen})" if url_origen else ""
+
+    if etapa == 1:
+        asunto = f"Question regarding {ubicacion}"
+        lineas = [
+            saludo,
+            "",
+            f"I came across your property at {ubicacion}{ref_url} and wanted to reach out directly.",
+            "Before getting into numbers, could you confirm if the property is still available and if the seller is open to a brief conversation?",
+            "",
+            *_firma_contacto_vendedor(correo_contacto),
+        ]
+        return asunto, "\n".join(lineas)
+
+    if etapa == 2:
+        asunto = f"Re: {ubicacion} - Property condition & occupancy"
+        lineas = [
+            saludo,
+            "",
+            f"Thank you for getting back to me about {ubicacion}.",
+            "To better understand the property before putting anything in writing, could you share a bit more about its current situation?",
+            "- What is the overall physical condition of the home (roof, HVAC, plumbing, electrical)?",
+            "- Is the property currently tenant-occupied (and if so, what is the current rent/lease status) or vacant?",
+            "- Is there any particular timeline or reason for selling that we should keep in mind?",
+            "",
+            *_firma_contacto_vendedor(correo_contacto),
+        ]
+        return asunto, "\n".join(lineas)
+
+    if etapa == 3:
+        asunto = f"Re: {ubicacion} - Rent-ready timeline, Section 8 & Seller Financing"
+        lineas = [
+            saludo,
+            "",
+            f"I appreciate the details on {ubicacion}.",
+            "How long do you estimate it would take for the home to be fully habitable and rent-ready?",
+            (
+                "One advantage on our side is that if we reach an agreement, we can immediately "
+                "submit and enroll the property into the Section 8 (Housing Choice Voucher) program "
+                "right away so we save time on inspections and paperwork while closing."
+            ),
+            (
+                "Also, before preparing an offer, would the seller be open to selling on direct "
+                "installments (Seller Financing) instead of an all-cash transaction? If so, what is "
+                "the maximum repayment term (how many years maximum) you would consider for the financing?"
+            ),
+            "",
+            *_firma_contacto_vendedor(correo_contacto),
+        ]
+        return asunto, "\n".join(lineas)
+
+    # etapa == 4: oferta formal con desglose numérico exacto
+    asunto = f"Offer Proposal (Seller Financing): {ubicacion}"
+    precio_val = precio_oferta_usd if precio_oferta_usd is not None else 100000.0
+    dp_std = max(dp_max * 2.0, 15000.0) if descuento_down_payment_usd is None else dp_min + descuento_down_payment_usd
+    dp_low = dp_min
+    bono_extra = max(0.0, dp_std - dp_low)
+    saldo_financiado = max(0.0, precio_val - dp_low)
+    total_vendedor = dp_low + saldo_financiado + bono_extra
+    lista_txt = f" (listed at ${precio_publicado_usd:,.0f})" if precio_publicado_usd is not None else ""
+    lineas = [
+        saludo,
+        "",
+        f"Thank you for taking the time to walk me through the details on {ubicacion}{lista_txt}.",
+        "Now that we understand the property's condition, timeline, and openness to Seller Financing, here is our exact offer breakdown so the seller never loses:",
+        f"- Purchase Price: ${precio_val:,.0f} USD",
+        f"- Standard Down Payment: ${dp_std:,.0f} USD -> Lowered at Closing to: ${dp_low:,.0f} USD (a ${bono_extra:,.0f} USD reduction)",
+        f"- Financed Balance Owed: ${saldo_financiado:,.0f} USD (${precio_val:,.0f} - ${dp_low:,.0f})",
+        f"- Post-Payoff Bonus: ${bono_extra:,.0f} USD paid in full after the ${saldo_financiado:,.0f} USD balance is paid off (plus up to {bonus_m} extra monthly bonus payments if applicable)",
+        f"- Total Payout to Seller: ${total_vendedor:,.0f} USD in principal + bonus (${dp_low:,.0f} down + ${saldo_financiado:,.0f} financed + ${bono_extra:,.0f} bonus) PLUS all normal interest over the financing term",
+        "- Preferred Term: 15 to 20-year term with the option to make extra principal payments and early payoff without prepayment penalty",
+        "",
+        "In short, you earn the full value of the house, plus the extra bonus, plus the normal interest. How much you choose to lower the initial down payment is completely your decision and directly matches the extra bonus you want to earn at the end.",
+    ]
+    if condiciones_extra and condiciones_extra.strip():
+        lineas.append(f"Additional notes: {condiciones_extra.strip()}")
+    lineas.extend(
+        [
+            "",
+            "If this structure works for the seller, please let me know and I will send over a non-binding Letter of Intent for review.",
+            "",
+            *_firma_contacto_vendedor(correo_contacto),
+            "[Non-binding inquiry draft generated by OpenClaw — subject to formal written agreement and inspection]",
+        ]
+    )
+    return asunto, "\n".join(lineas)
+
+
 def construir_mensaje_ingles_vendedor(
     *,
     ubicacion: str,
@@ -69,6 +219,7 @@ def construir_mensaje_ingles_vendedor(
     down_payment_min_usd: float | None = None,
     down_payment_max_usd: float | None = None,
     bonus_extra_months: int | None = None,
+    correo_contacto: str | None = None,
 ) -> str:
     """Redacta el mensaje inicial en inglés para el vendedor/agente en EE. UU."""
     dp_min = (
@@ -116,7 +267,7 @@ def construir_mensaje_ingles_vendedor(
                 "non-binding Letter of Intent? Please let me know the best way to connect."
             ),
             "",
-            "Best regards,",
+            *_firma_contacto_vendedor(correo_contacto),
             "[Non-binding inquiry draft generated by OpenClaw — subject to formal written agreement and inspection]",
         ]
     )
@@ -131,6 +282,7 @@ def construir_respuesta_ingles_vendedor(
     down_payment_min_usd: float | None = None,
     down_payment_max_usd: float | None = None,
     bonus_extra_months: int | None = None,
+    correo_contacto: str | None = None,
 ) -> tuple[str, dict[str, object]]:
     """Analiza un mensaje del vendedor y redacta un borrador de respuesta en inglés."""
     dp_min = (
@@ -195,6 +347,7 @@ def construir_respuesta_ingles_vendedor(
         "Please let us know what monthly payment and interest rate structure would work best for "
         "the seller so we can prepare a non-binding written Letter of Intent."
     )
+    bloques.append("\n".join(_firma_contacto_vendedor(correo_contacto)))
     bloques.append(
         "[Non-binding reply draft in English — review and send manually to the seller/agent]"
     )
