@@ -22,6 +22,11 @@ def test_s5_04_panel_html_lists_jobs_details_markets_and_telemetry_safely() -> N
     """Criterio S5-04: lista jobs, icono de propiedades por barrido, mercados y telemetría."""
     assert PANEL_HTML_PATH.exists()
     html = PANEL_HTML_PATH.read_text(encoding="utf-8")
+    static_js_dir = PANEL_HTML_PATH.parent / "static" / "js"
+    js_sources = "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted(static_js_dir.glob("*.js"))
+    )
+    combined = f"{html}\n{js_sources}"
 
     # Elementos funcionales requeridos
     assert 'id="jobs-tbody"' in html
@@ -31,15 +36,17 @@ def test_s5_04_panel_html_lists_jobs_details_markets_and_telemetry_safely() -> N
     assert 'id="markets-tbody"' in html
     assert 'id="job-properties-modal"' in html
     assert 'id="job-properties-tbody"' in html
-    assert "btn-icon-props" in html
-    assert "/panel/api/barridos" in html
-    assert "/propiedades" in html
-    assert "/panel/api/mercados" in html
-    assert "/v1/openclaw/ws/scraping-feed" in html
+    assert "/panel/static/js/app.js" in html
+    assert "/panel/static/css/panel.css" in html
+    assert "btn-icon-props" in combined
+    assert "/panel/api/barridos" in combined
+    assert "/propiedades" in combined
+    assert "/panel/api/mercados" in combined
+    assert "/v1/openclaw/ws/scraping-feed" in combined
 
     # Higiene de seguridad básica: sin innerHTML con datos no confiables ni secretos fijos
-    assert "innerHTML" not in html
-    assert "textContent" in html
+    assert "innerHTML" not in combined
+    assert "textContent" in combined
 
 
 def test_panel_markets_ranking_has_30_markets_sorted_by_attractiveness() -> None:

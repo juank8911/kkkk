@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 from sqlalchemy import text
@@ -32,15 +32,30 @@ from app.services.negotiation_reporter import construir_correo_etapa_vendedor
 logger = logging.getLogger("OpenClaw.Panel")
 
 PANEL_HTML_PATH = Path(__file__).resolve().parent / "panel.html"
+PANEL_STATIC_DIR = (Path(__file__).resolve().parent / "static").resolve()
 
 router = APIRouter(tags=["panel"])
 
 
 @router.get("/panel", response_class=HTMLResponse, summary="Panel mínimo de jobs y telemetría")
 async def servir_panel_jobs() -> HTMLResponse:
-    """Devuelve el panel HTML autocontenido para listar jobs, ver detalle y leer telemetría WS."""
+    """Devuelve el panel HTML modular para listar jobs, ver detalle y leer telemetría WS."""
     html = PANEL_HTML_PATH.read_text(encoding="utf-8")
     return HTMLResponse(content=html, status_code=200)
+
+
+@router.get("/panel/static/{file_path:path}", summary="Archivos estáticos del panel (CSS/JS)")
+async def servir_static_panel(file_path: str) -> FileResponse:
+    """Sirve assets CSS/JS encapsulados del panel con validación anti-traversal."""
+    target = (PANEL_STATIC_DIR / file_path).resolve()
+    if not target.is_relative_to(PANEL_STATIC_DIR) or not target.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archivo estático no encontrado")
+    media_types = {
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+    }
+    media_type = media_types.get(target.suffix.lower())
+    return FileResponse(path=target, media_type=media_type, headers={"Cache-Control": "no-cache"})
 
 
 @router.get(

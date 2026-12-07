@@ -1,719 +1,279 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenClaw — Panel de Jobs y Telemetría</title>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #f1f5f9;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --err: #ef4444;
-    }
-
-    * {
-      box-sizing: border-box;
-    }
-
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      padding: 24px;
-    }
-
-    header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      flex-wrap: wrap;
-      margin-bottom: 20px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 12px;
-    }
-
-    h1 {
-      margin: 0;
-      font-size: 1.35rem;
-    }
-
-    h2 {
-      margin-top: 0;
-      font-size: 1.05rem;
-    }
-
-    .controls {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    input,
-    select,
-    button {
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 8px 10px;
-      font-size: 0.9rem;
-    }
-
-    select#market-selector {
-      min-width: 300px;
-      max-width: 440px;
-    }
-
-    button {
-      cursor: pointer;
-      background: #0284c7;
-      border-color: #0284c7;
-    }
-
-    button:hover {
-      opacity: 0.9;
-    }
-
-    button.btn-secondary {
-      background: #1e293b;
-      border-color: var(--border);
-      padding: 4px 8px;
-      font-size: 0.78rem;
-    }
-
-    button.btn-sweep-sm {
-      padding: 4px 8px;
-      font-size: 0.78rem;
-    }
-
-    button.btn-icon-props {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 8px;
-      font-size: 0.78rem;
-      background: #0f172a;
-      border: 1px solid var(--accent);
-      color: var(--accent);
-    }
-
-    button.btn-icon-props:hover {
-      background: rgba(56, 189, 248, 0.16);
-    }
-
-    .grid {
-      display: grid;
-      grid-template-columns: 1.2fr 1fr;
-      gap: 16px;
-      margin-bottom: 16px;
-    }
-
-    .panel {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
-    }
-
-    .markets-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-    }
-
-    .muted {
-      color: var(--muted);
-      font-size: 0.82rem;
-    }
-
-    .table-wrap {
-      overflow-x: auto;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.86rem;
-    }
-
-    th,
-    td {
-      text-align: left;
-      padding: 8px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-    }
-
-    tr.job-row,
-    tr.market-row {
-      cursor: pointer;
-    }
-
-    tr.job-row:hover,
-    tr.market-row:hover {
-      background: rgba(56, 189, 248, 0.08);
-    }
-
-    tr.market-selected {
-      background: rgba(56, 189, 248, 0.16);
-    }
-
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-    }
-
-    .status-queued {
-      background: #334155;
-    }
-
-    .status-running {
-      background: #0369a1;
-    }
-
-    .status-completed {
-      background: #15803d;
-    }
-
-    .status-partial {
-      background: #b45309;
-    }
-
-    .status-failed {
-      background: #b91c1c;
-    }
-
-    .prop-enviada_aprobacion {
-      background: #15803d;
-      color: #f0fdf4;
-    }
-
-    .prop-rechazada_directamente {
-      background: #b91c1c;
-      color: #fef2f2;
-    }
-
-    .prop-error_analisis {
-      background: #b45309;
-      color: #fffbeb;
-    }
-
-    .prop-pendiente_analisis {
-      background: #475569;
-      color: #f8fafc;
-    }
-
-    .score-high {
-      background: #15803d;
-      color: #f0fdf4;
-    }
-
-    .score-mid {
-      background: #0369a1;
-      color: #f0f9ff;
-    }
-
-    .score-low {
-      background: #b45309;
-      color: #fffbeb;
-    }
-
-    .score-bar-wrap {
-      width: 84px;
-      height: 6px;
-      background: #0b1220;
-      border-radius: 999px;
-      overflow: hidden;
-      margin-top: 4px;
-    }
-
-    .score-bar-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #38bdf8, #22c55e);
-    }
-
-    .selected-market-pill {
-      display: inline-block;
-      margin-top: 4px;
-      font-size: 0.8rem;
-      color: var(--accent);
-    }
-
-    pre {
-      background: #0b1220;
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 12px;
-      overflow: auto;
-      max-height: 260px;
-      font-size: 0.8rem;
-    }
-
-    #telemetry-log {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      max-height: 220px;
-      overflow-y: auto;
-      font-family: ui-monospace, SFMono-Regular, monospace;
-      font-size: 0.8rem;
-    }
-
-    #telemetry-log li {
-      padding: 4px 0;
-      border-bottom: 1px solid #1e293b;
-      color: var(--muted);
-    }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.78);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 20px;
-      z-index: 1000;
-    }
-
-    .modal-backdrop.open {
-      display: flex;
-    }
-
-    .modal-dialog {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      width: min(1100px, 100%);
-      max-height: 88vh;
-      display: flex;
-      flex-direction: column;
-      padding: 18px;
-      gap: 12px;
-    }
-
-    .modal-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 10px;
-    }
-
-    .modal-body {
-      overflow-y: auto;
-      flex: 1;
-    }
-
-    .kpi-tabs {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .kpi-tab {
-      background: #0f172a;
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 6px 12px;
-      border-radius: 8px;
-      font-size: 0.82rem;
-    }
-
-    .kpi-tab.active {
-      border-color: var(--accent);
-      background: rgba(56, 189, 248, 0.16);
-      color: var(--accent);
-    }
-
-    .prop-link {
-      color: var(--accent);
-      text-decoration: none;
-      font-size: 0.8rem;
-    }
-
-    .prop-link:hover {
-      text-decoration: underline;
-    }
-
-    @media (max-width: 900px) {
-      .grid {
-        grid-template-columns: 1fr;
-      }
-
-      select#market-selector {
-        min-width: 220px;
-        width: 100%;
-      }
-    }
-
-    .view-tabs {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 10px;
-    }
-
-    .view-tab {
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-
-    .view-tab.active {
-      background: var(--accent);
-      color: #082f49;
-      border-color: var(--accent);
-    }
-
-    .wa-grid {
-      display: grid;
-      grid-template-columns: 360px 1fr;
-      gap: 0;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      overflow: hidden;
-      background: #0b141a;
-      min-height: 620px;
-    }
-
-    @media (max-width: 900px) {
-      .wa-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .wa-sidebar {
-      background: #111b21;
-      border-right: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      max-height: 660px;
-    }
-
-    .wa-sidebar-head {
-      padding: 12px;
-      background: #202c33;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .wa-contact-list {
-      overflow-y: auto;
-      flex: 1;
-    }
-
-    .wa-contact-item {
-      padding: 11px 12px;
-      border-bottom: 1px solid #1f2c34;
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-
-    .wa-contact-item:hover {
-      background: #202c33;
-    }
-
-    .wa-contact-item.active {
-      background: #2a3942;
-      border-left: 3px solid #00a884;
-    }
-
-    .wa-chat-pane {
-      display: flex;
-      flex-direction: column;
-      background: #0b141a;
-      max-height: 660px;
-    }
-
-    .wa-chat-header {
-      padding: 12px 16px;
-      background: #202c33;
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-
-    .wa-chat-thread {
-      flex: 1;
-      overflow-y: auto;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      background: radial-gradient(circle at top right, #0f1f26, #0b141a);
-    }
-
-    .wa-bubble {
-      max-width: 78%;
-      padding: 9px 12px;
-      border-radius: 10px;
-      font-size: 0.86rem;
-      line-height: 1.4;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .wa-bubble.outbound {
-      align-self: flex-end;
-      background: #005c4b;
-      color: #e9edef;
-      border-bottom-right-radius: 2px;
-    }
-
-    .wa-bubble.inbound {
-      align-self: flex-start;
-      background: #202c33;
-      color: #e9edef;
-      border-bottom-left-radius: 2px;
-    }
-
-    .wa-bubble-meta {
-      font-size: 0.72rem;
-      color: #aebac1;
-      margin-top: 5px;
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .wa-composer {
-      padding: 12px;
-      background: #202c33;
-      border-top: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .wa-textarea {
-      width: 100%;
-      min-height: 76px;
-      background: #2a3942;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 11px;
-      font-family: inherit;
-      font-size: 0.88rem;
-      box-sizing: border-box;
-      resize: vertical;
-    }
-  </style>
+  <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet" type="text/css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="/panel/static/css/panel.css" />
 </head>
 
-<body>
-  <header>
-    <div>
-      <h1>OpenClaw — Panel de Jobs y Telemetría (S5-04)</h1>
-      <small id="ws-status" style="color: var(--muted);">Clave táctica gestionada por el servidor</small>
-      <div id="selected-market-summary" class="selected-market-pill"></div>
+<body class="bg-[#0f172a] text-slate-200 min-h-screen flex flex-col">
+  <header id="main-header"
+    class="bg-[#111827]/95 backdrop-blur border-b border-slate-800 px-5 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30">
+    <div class="min-w-0">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+        <h1 class="text-base font-bold tracking-tight text-slate-100">OpenClaw — Panel de Jobs y Telemetría (S5-04)</h1>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 mt-1">
+        <small id="ws-status" class="text-xs text-slate-400">Clave táctica gestionada por el servidor</small>
+        <div id="selected-market-summary" class="text-xs text-sky-300 font-medium"></div>
+      </div>
     </div>
-    <div class="controls">
-      <select id="market-selector" aria-label="Selector de mercado por porcentaje de atractivo">
+
+    <div class="flex flex-wrap items-center gap-2">
+      <select id="market-selector" aria-label="Selector de mercado por porcentaje de atractivo"
+        class="select select-sm select-bordered bg-slate-900 border-slate-700 text-slate-200 max-w-xs">
         <option value="">Cargando mercados ordenados por % de atractivo...</option>
       </select>
       <input id="query-input" type="text" placeholder="Ej: Cleveland, OH" value="Cleveland, OH"
-        aria-label="Consulta de ciudad para barrido" />
-      <button id="btn-create-job" type="button">Iniciar barrido</button>
-      <button id="btn-connect-ws" type="button">Conectar WS</button>
+        aria-label="Consulta de ciudad para barrido"
+        class="input input-sm input-bordered bg-slate-900 border-slate-700 text-slate-100 w-44" />
+      <button id="btn-create-job" type="button"
+        class="btn btn-sm bg-sky-400 hover:bg-sky-300 text-slate-950 border-none font-semibold">
+        Iniciar barrido
+      </button>
+      <button id="btn-connect-ws" type="button" class="btn btn-sm btn-outline border-slate-700 text-slate-200">
+        Conectar WS
+      </button>
     </div>
   </header>
 
-  <main>
-    <div class="view-tabs" role="tablist" aria-label="Vistas del panel">
-      <button id="tab-jobs" type="button" class="view-tab active">📊 Jobs y Mercados</button>
-      <button id="tab-whatsapp" type="button" class="view-tab">💬 WhatsApp Business</button>
+  <nav class="bg-[#0b1120] border-b border-slate-800 px-5 py-2 flex items-center justify-between gap-3"
+    role="tablist" aria-label="Vistas del panel">
+    <div class="tabs tabs-boxed bg-slate-900/90 p-1 gap-1">
+      <button id="tab-jobs" type="button" role="tab"
+        class="tab tab-sm tab-active active text-xs font-semibold rounded-md">
+        📊 Jobs y Mercados
+      </button>
+      <button id="tab-whatsapp" type="button" role="tab"
+        class="tab tab-sm text-xs font-semibold rounded-md">
+        💬 WhatsApp Business
+      </button>
     </div>
+    <span class="text-[11px] text-slate-500 hidden sm:inline">JeiKeiSolutions · Acquisitions</span>
+  </nav>
 
-    <div id="view-jobs">
-    <div class="grid">
-      <section class="panel" aria-label="Lista de jobs">
-        <h2>Jobs recientes</h2>
-        <div class="controls" style="margin-bottom: 10px;">
-          <input id="lookup-job-id" type="text" placeholder="Consultar job_id (UUID)" style="flex:1;" />
-          <button id="btn-lookup-job" type="button">Ver detalle</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Job ID</th>
-                <th>Estado</th>
-                <th>Consulta</th>
-                <th>Plataformas</th>
-                <th>Propiedades</th>
-              </tr>
-            </thead>
-            <tbody id="jobs-tbody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="panel" aria-label="Detalle del job seleccionado">
-        <h2>Detalle del job</h2>
-        <pre id="job-detail">Selecciona un job de la tabla o consulta un job_id para inspeccionar su detalle.</pre>
-
-        <h2 style="margin-top: 16px;">Telemetría en vivo</h2>
-        <ul id="telemetry-log"></ul>
-        <h2 style="margin-top: 16px;">Fuentes directas de mercado</h2>
-        <pre id="market-data-status">Cargando fuentes directas...</pre>
-      </section>
-    </div>
-
-    <section class="panel" aria-label="Ranking de mercados por porcentaje de atractivo">
-      <div class="markets-header">
-        <div>
-          <h2 style="margin-bottom: 4px;">Mercados objetivo ordenados por % de atractivo</h2>
-          <div class="muted">
-            Fórmula explicable: 50% yield bruto anual + 25% accesibilidad de compra + 15% renta mensual + 10% factores
-            operativos/fiscales. Haz clic en una fila para cargarla en el selector de Iniciar barrido.
-          </div>
-        </div>
-        <div class="controls">
-          <select id="market-category-filter" aria-label="Filtrar mercados por categoría">
-            <option value="all">Todas las categorías (30)</option>
-          </select>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>% Atractivo</th>
-              <th>Mercado</th>
-              <th>Categoría</th>
-              <th>Compra aprox.</th>
-              <th>Renta / mes</th>
-              <th>Yield bruto</th>
-              <th>Notas</th>
-              <th>Acción</th>
-            </tr>
-          </thead>
-          <tbody id="markets-tbody"></tbody>
-        </table>
-      </div>
-    </section>
-    </div>
-
-    <div id="view-whatsapp" style="display: none;">
-      <section class="panel" style="margin-bottom: 16px;">
-        <div class="markets-header" style="margin-bottom: 0;">
-          <div>
-            <h2 style="margin-bottom: 4px;">WhatsApp Business Cloud API</h2>
-            <div id="wa-config-status" class="muted">Cargando estado de WhatsApp...</div>
-          </div>
-          <button id="btn-wa-refresh" type="button">Actualizar</button>
-        </div>
-      </section>
-
-      <div class="wa-grid">
-        <aside class="wa-sidebar" aria-label="Lista de contactos WhatsApp">
-          <div class="wa-sidebar-head">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <strong>Chats / Propiedades</strong>
-              <span id="wa-contacts-summary" class="muted">0</span>
+  <main class="flex-1 flex flex-col min-h-0">
+    <!-- Vista 1: Jobs, Telemetría y Mercados -->
+    <div id="view-jobs" class="p-4 sm:p-5 space-y-5 max-w-[1600px] w-full mx-auto">
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <section class="xl:col-span-7 card bg-[#111827] border border-slate-800 shadow-lg"
+          aria-label="Lista de jobs">
+          <div class="card-body p-4 gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-sky-300 uppercase tracking-wider">Jobs recientes</h2>
+              <div class="flex items-center gap-2 w-full sm:w-auto">
+                <input id="lookup-job-id" type="text" placeholder="Consultar job_id (UUID)"
+                  class="input input-xs input-bordered bg-slate-900 border-slate-700 text-slate-200 flex-1 sm:w-64" />
+                <button id="btn-lookup-job" type="button"
+                  class="btn btn-xs btn-info btn-outline">
+                  Ver detalle
+                </button>
+              </div>
             </div>
-            <input id="wa-contact-search" type="text" placeholder="Buscar propiedad, agente o teléfono..." style="width: 100%; box-sizing: border-box;" />
+
+            <div class="overflow-x-auto max-h-[420px] rounded-lg border border-slate-800/80">
+              <table class="table table-xs table-pin-rows">
+                <thead class="bg-slate-900 text-slate-400">
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Estado</th>
+                    <th>Consulta</th>
+                    <th>Plataformas</th>
+                    <th>Propiedades</th>
+                  </tr>
+                </thead>
+                <tbody id="jobs-tbody"></tbody>
+              </table>
+            </div>
           </div>
+        </section>
+
+        <section class="xl:col-span-5 card bg-[#111827] border border-slate-800 shadow-lg"
+          aria-label="Detalle del job seleccionado">
+          <div class="card-body p-4 gap-3">
+            <h2 class="text-sm font-semibold text-sky-300 uppercase tracking-wider">Detalle del job</h2>
+            <pre id="job-detail"
+              class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-300 max-h-52 overflow-auto whitespace-pre-wrap">Selecciona un job de la tabla o consulta un job_id para inspeccionar su detalle.</pre>
+
+            <h2 class="text-sm font-semibold text-sky-300 uppercase tracking-wider mt-1">Telemetría en vivo</h2>
+            <ul id="telemetry-log"
+              class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono max-h-40 overflow-auto space-y-1"></ul>
+
+            <h2 class="text-sm font-semibold text-sky-300 uppercase tracking-wider mt-1">Fuentes directas de mercado</h2>
+            <pre id="market-data-status"
+              class="bg-slate-950 border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-400 max-h-36 overflow-auto whitespace-pre-wrap">Cargando fuentes directas...</pre>
+          </div>
+        </section>
+      </div>
+
+      <section class="card bg-[#111827] border border-slate-800 shadow-lg"
+        aria-label="Ranking de mercados por porcentaje de atractivo">
+        <div class="card-body p-4 gap-3">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-semibold text-sky-300 uppercase tracking-wider">
+                Mercados objetivo ordenados por % de atractivo
+              </h2>
+              <p class="text-xs text-slate-400 mt-1">
+                Fórmula explicable: 50% yield bruto anual + 25% accesibilidad de compra + 15% renta mensual + 10%
+                factores operativos/fiscales. Haz clic en una fila para cargarla en el selector de Iniciar barrido.
+              </p>
+            </div>
+            <select id="market-category-filter" aria-label="Filtrar mercados por categoría"
+              class="select select-xs select-bordered bg-slate-900 border-slate-700 text-slate-200">
+              <option value="all">Todas las categorías (30)</option>
+            </select>
+          </div>
+
+          <div class="overflow-x-auto max-h-[460px] rounded-lg border border-slate-800/80">
+            <table class="table table-xs table-pin-rows">
+              <thead class="bg-slate-900 text-slate-400">
+                <tr>
+                  <th>#</th>
+                  <th>% Atractivo</th>
+                  <th>Mercado</th>
+                  <th>Categoría</th>
+                  <th>Compra aprox.</th>
+                  <th>Renta / mes</th>
+                  <th>Yield bruto</th>
+                  <th>Notas</th>
+                  <th>Acción</th>
+                </tr>
+              </thead>
+              <tbody id="markets-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Vista 2: WhatsApp Web -->
+    <div id="view-whatsapp" class="wa-shell flex-1" style="display: none;">
+      <div class="wa-grid w-full">
+        <aside class="wa-sidebar" aria-label="Lista de contactos WhatsApp">
+          <div class="bg-[#202c33] px-3.5 py-2.5 border-b border-[#222e35] flex items-center justify-between">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div
+                class="w-9 h-9 rounded-full bg-[#00a884] text-[#06281e] font-bold text-xs flex items-center justify-center shrink-0">
+                JK
+              </div>
+              <div class="min-w-0">
+                <div class="font-bold text-sm text-slate-100 leading-tight">JeiKeiSolutions</div>
+                <div id="wa-contacts-summary" class="text-[11px] text-slate-400 truncate">Cargando...</div>
+              </div>
+            </div>
+            <button id="btn-wa-refresh" type="button" title="Actualizar chats"
+              class="btn btn-xs bg-[#2a3942] hover:bg-[#374852] text-slate-100 border-none">
+              ↻
+            </button>
+          </div>
+
+          <div class="p-2 bg-[#111b21] border-b border-[#222e35]">
+            <input id="wa-contact-search" type="text" placeholder="Buscar o empezar un chat nuevo"
+              class="input input-sm w-full bg-[#202c33] border-none text-slate-100 placeholder:text-slate-400 text-xs focus:outline-none" />
+          </div>
+
           <div id="wa-contact-list" class="wa-contact-list">
-            <div class="muted" style="padding: 12px;">Cargando contactos...</div>
+            <div class="text-xs text-slate-400 p-4">Cargando contactos...</div>
           </div>
         </aside>
 
         <section class="wa-chat-pane" aria-label="Chat de WhatsApp">
-          <div class="wa-chat-header">
-            <div>
-              <div id="wa-chat-title" style="font-weight: 700;">Selecciona un contacto de la lista</div>
-              <div id="wa-chat-subtitle" class="muted"></div>
+          <div class="bg-[#202c33] px-4 py-2.5 border-b border-[#222e35] flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div id="wa-chat-avatar"
+                class="w-9 h-9 rounded-full bg-[#2a3942] text-emerald-100 font-bold text-xs flex items-center justify-center shrink-0">
+                WA
+              </div>
+              <div class="min-w-0">
+                <div id="wa-chat-title" class="font-bold text-sm text-slate-100 truncate">Selecciona un contacto</div>
+                <div id="wa-chat-subtitle" class="text-xs text-slate-400 truncate"></div>
+              </div>
             </div>
-            <div id="wa-contact-badge"></div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="wa-config-status" class="text-[11px] text-slate-400 hidden md:inline"></span>
+              <div id="wa-contact-badge"></div>
+              <button id="btn-wa-toggle-guide" type="button"
+                class="btn btn-xs bg-[#2a3942] hover:bg-[#374852] text-slate-100 border-none">
+                📋 Guía / Datos
+              </button>
+            </div>
           </div>
 
           <div id="wa-messages-list" class="wa-chat-thread">
-            <div class="muted">Selecciona un contacto para ver sus mensajes enviados y recibidos.</div>
+            <div class="text-sm text-slate-400 m-auto bg-[#182229] px-4 py-2 rounded-lg border border-[#222e35]">
+              Selecciona un contacto para ver sus mensajes enviados y recibidos.
+            </div>
           </div>
 
-          <div class="wa-composer">
-            <div class="controls">
-              <input id="wa-to" type="text" placeholder="Teléfono E.164 (+1...)" style="width: 170px;" />
-              <input id="wa-property" type="text" placeholder="Propiedad" style="flex: 1; min-width: 160px;" />
-              <input id="wa-price" type="number" value="65000" min="0" step="1000" style="width: 100px;" title="Precio referencia USD" />
-            </div>
-            <div class="controls">
-              <select id="wa-stage" style="flex: 1;">
-                <option value="1">Guía Etapa 1 — Apertura cordial (sin oferta)</option>
-                <option value="2">Guía Etapa 2 — Estado físico y ocupación</option>
-                <option value="3">Guía Etapa 3 — Tiempo habitable, Section 8 y Seller Financing</option>
-                <option value="4">Guía Etapa 4 — Oferta Seller Financing (15% máx. $20k)</option>
-              </select>
-              <button id="btn-wa-draft" type="button">Cargar guía</button>
-            </div>
-            <textarea id="wa-message" class="wa-textarea" placeholder="Escribe o adapta el mensaje en inglés..."></textarea>
-            <div class="controls" style="justify-content: space-between;">
-              <label class="muted" style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
-                <input id="wa-force-live" type="checkbox" checked /> Envío real (live)
-              </label>
-              <div style="display: flex; align-items: center; gap: 10px;">
-                <span id="wa-send-feedback" class="muted"></span>
-                <button id="btn-wa-send" type="button" style="background: #00a884; color: #06281e;">Enviar</button>
-              </div>
-            </div>
+          <div id="wa-guide-drawer" class="wa-guide-drawer">
+            <input id="wa-to" type="text" placeholder="Teléfono (+1...)"
+              class="input input-xs bg-[#2a3942] border-slate-700 text-slate-100 w-36" />
+            <input id="wa-property" type="text" placeholder="Propiedad"
+              class="input input-xs bg-[#2a3942] border-slate-700 text-slate-100 flex-1 min-w-[140px]" />
+            <input id="wa-price" type="number" value="65000" min="0" step="1000" title="Precio USD"
+              class="input input-xs bg-[#2a3942] border-slate-700 text-slate-100 w-24" />
+            <select id="wa-stage" class="select select-xs bg-[#2a3942] border-slate-700 text-slate-100">
+              <option value="1">Etapa 1 — Apertura</option>
+              <option value="2">Etapa 2 — Estado/Ocupación</option>
+              <option value="3">Etapa 3 — Sec. 8 + Seller Fin.</option>
+              <option value="4">Etapa 4 — Oferta (15% máx $20k)</option>
+            </select>
+            <button id="btn-wa-draft" type="button"
+              class="btn btn-xs bg-sky-400 hover:bg-sky-300 text-slate-950 border-none font-semibold">
+              Cargar guía
+            </button>
+            <label class="text-xs text-slate-300 flex items-center gap-1.5 cursor-pointer">
+              <input id="wa-force-live" type="checkbox" checked class="checkbox checkbox-xs checkbox-success" /> Live
+            </label>
+          </div>
+
+          <div class="bg-[#202c33] px-3.5 py-2.5 border-t border-[#222e35] flex items-center gap-2.5">
+            <button id="btn-wa-quick-guide" type="button" title="Guías de respuesta"
+              class="btn btn-sm btn-square bg-[#2a3942] hover:bg-[#374852] text-slate-100 border-none">
+              📋
+            </button>
+            <textarea id="wa-message" rows="1" placeholder="Escribe un mensaje aquí"
+              class="textarea textarea-sm flex-1 bg-[#2a3942] border-none text-slate-100 placeholder:text-slate-400 resize-none leading-snug focus:outline-none min-h-[38px] max-h-28"></textarea>
+            <span id="wa-send-feedback" class="text-[11px] text-slate-400 max-w-[180px] truncate"></span>
+            <button id="btn-wa-send" type="button"
+              class="btn btn-sm bg-[#00a884] hover:bg-[#02c39a] text-[#06281e] border-none font-bold px-4">
+              ➤
+            </button>
           </div>
         </section>
       </div>
     </div>
   </main>
 
+  <!-- Modal de Propiedades del Barrido -->
   <div id="job-properties-modal" class="modal-backdrop" role="dialog" aria-modal="true"
     aria-labelledby="job-properties-title">
-    <div class="modal-dialog">
-      <div class="modal-header">
+    <div
+      class="bg-[#111827] border border-slate-700 rounded-xl w-full max-w-6xl max-h-[90vh] flex flex-col p-4 sm:p-5 gap-3 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 id="job-properties-title" style="margin-bottom: 4px;">Propiedades del barrido</h2>
-          <div id="job-properties-subtitle" class="muted"></div>
+          <h2 id="job-properties-title" class="text-base font-bold text-slate-100">Propiedades del barrido</h2>
+          <div id="job-properties-subtitle" class="text-xs text-slate-400 mt-0.5"></div>
         </div>
-        <button id="btn-close-properties-modal" type="button" class="btn-secondary"
-          aria-label="Cerrar visor de propiedades">Cerrar ✕</button>
+        <button id="btn-close-properties-modal" type="button"
+          class="btn btn-xs btn-outline border-slate-600 text-slate-200" aria-label="Cerrar visor de propiedades">
+          Cerrar ✕
+        </button>
       </div>
 
-      <div id="job-properties-tabs" class="kpi-tabs" role="tablist" aria-label="Filtro por estado de análisis"></div>
-      <div id="job-properties-status" class="muted"></div>
+      <div id="job-properties-tabs" class="flex flex-wrap gap-1.5" role="tablist"
+        aria-label="Filtro por estado de análisis"></div>
+      <div id="job-properties-status" class="text-xs text-slate-400"></div>
 
-      <div class="modal-body table-wrap">
-        <table>
-          <thead>
+      <div class="overflow-auto flex-1 rounded-lg border border-slate-800">
+        <table class="table table-xs table-pin-rows">
+          <thead class="bg-slate-900 text-slate-400">
             <tr>
               <th>Estado de análisis</th>
               <th>Propiedad</th>
@@ -729,794 +289,7 @@
     </div>
   </div>
 
-  <script>
-    const jobsMap = new Map();
-    let marketsList = [];
-    let selectedMarketQuery = "";
-    let currentSweepProperties = null;
-    let activePropertiesFilter = "all";
-    let wsConnection = null;
-    const MAX_EVENTS = 100;
-
-    function formatUsdK(minUsd, maxUsd) {
-      const fmt = (v) => `$${Math.round(v / 1000)}k`;
-      return minUsd === maxUsd ? fmt(minUsd) : `${fmt(minUsd)}–${fmt(maxUsd)}`;
-    }
-
-    function formatRent(minUsd, maxUsd) {
-      const fmt = (v) => `$${v.toLocaleString("en-US")}`;
-      return minUsd === maxUsd ? fmt(minUsd) : `${fmt(minUsd)}–${fmt(maxUsd)}`;
-    }
-
-    function formatUsd(val) {
-      if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
-      return `$${Math.round(Number(val)).toLocaleString("en-US")}`;
-    }
-
-    function scoreBadgeClass(pct) {
-      if (pct >= 60) return "score-high";
-      if (pct >= 45) return "score-mid";
-      return "score-low";
-    }
-
-    function createHouseListIcon() {
-      const svgNS = "http://www.w3.org/2000/svg";
-      const svg = document.createElementNS(svgNS, "svg");
-      svg.setAttribute("width", "14");
-      svg.setAttribute("height", "14");
-      svg.setAttribute("viewBox", "0 0 24 24");
-      svg.setAttribute("fill", "none");
-      svg.setAttribute("stroke", "currentColor");
-      svg.setAttribute("stroke-width", "2");
-      svg.setAttribute("stroke-linecap", "round");
-      svg.setAttribute("stroke-linejoin", "round");
-      svg.setAttribute("aria-hidden", "true");
-
-      const pathRoof = document.createElementNS(svgNS, "path");
-      pathRoof.setAttribute("d", "M3 10.5L12 3l9 7.5");
-      const pathBody = document.createElementNS(svgNS, "path");
-      pathBody.setAttribute("d", "M5 9.5V20h14V9.5");
-      const pathDoor = document.createElementNS(svgNS, "path");
-      pathDoor.setAttribute("d", "M9 20v-6h6v6");
-      svg.append(pathRoof, pathBody, pathDoor);
-      return svg;
-    }
-
-    function updateSelectedMarketSummary(market) {
-      const summaryEl = document.getElementById("selected-market-summary");
-      if (!market) {
-        summaryEl.textContent = "";
-        return;
-      }
-      summaryEl.textContent =
-        `Mercado seleccionado: #${market.ranking} ${market.nombre_completo} · ` +
-        `Atractivo ${market.atractivo_pct.toFixed(1)}% · ` +
-        `Yield bruto ${market.yield_bruto_anual_pct.toFixed(1)}% · ` +
-        `Compra ${formatUsdK(market.precio_min_usd, market.precio_max_usd)} · ` +
-        `Renta ${formatRent(market.renta_min_usd, market.renta_max_usd)}/mes`;
-    }
-
-    function selectMarketByQuery(query, { syncSelect = true } = {}) {
-      selectedMarketQuery = query;
-      const queryInput = document.getElementById("query-input");
-      const selector = document.getElementById("market-selector");
-      const market = marketsList.find((m) => m.query === query) || null;
-      if (market) {
-        queryInput.value = market.query;
-        if (syncSelect) selector.value = market.query;
-      }
-      updateSelectedMarketSummary(market);
-      renderMarketsTable();
-    }
-
-    function renderMarketSelector() {
-      const selector = document.getElementById("market-selector");
-      selector.replaceChildren();
-
-      for (const m of marketsList) {
-        const opt = document.createElement("option");
-        opt.value = m.query;
-        opt.textContent =
-          `#${m.ranking} · ${m.atractivo_pct.toFixed(1)}% — ${m.nombre_completo} ` +
-          `(${formatUsdK(m.precio_min_usd, m.precio_max_usd)} · ${formatRent(m.renta_min_usd, m.renta_max_usd)}/mes)`;
-        selector.appendChild(opt);
-      }
-
-      const customOpt = document.createElement("option");
-      customOpt.value = "__custom__";
-      customOpt.textContent = "Consulta personalizada...";
-      selector.appendChild(customOpt);
-
-      if (marketsList.length > 0) {
-        selectMarketByQuery(marketsList[0].query, { syncSelect: true });
-      }
-    }
-
-    function populateCategoryFilter() {
-      const filterEl = document.getElementById("market-category-filter");
-      filterEl.replaceChildren();
-
-      const allOpt = document.createElement("option");
-      allOpt.value = "all";
-      allOpt.textContent = `Todas las categorías (${marketsList.length})`;
-      filterEl.appendChild(allOpt);
-
-      const seen = new Set();
-      for (const m of marketsList) {
-        if (!seen.has(m.categoria)) {
-          seen.add(m.categoria);
-          const opt = document.createElement("option");
-          opt.value = m.categoria;
-          opt.textContent = m.categoria;
-          filterEl.appendChild(opt);
-        }
-      }
-    }
-
-    function renderMarketsTable() {
-      const tbody = document.getElementById("markets-tbody");
-      const activeCategory = document.getElementById("market-category-filter").value;
-      tbody.replaceChildren();
-
-      const filtered = activeCategory === "all"
-        ? marketsList
-        : marketsList.filter((m) => m.categoria === activeCategory);
-
-      for (const m of filtered) {
-        const tr = document.createElement("tr");
-        tr.className = m.query === selectedMarketQuery ? "market-row market-selected" : "market-row";
-        tr.title = "Haz clic para cargar este mercado en Iniciar barrido";
-        tr.addEventListener("click", () => selectMarketByQuery(m.query));
-
-        const tdRank = document.createElement("td");
-        tdRank.textContent = `#${m.ranking}`;
-
-        const tdScore = document.createElement("td");
-        const badge = document.createElement("span");
-        badge.className = `badge ${scoreBadgeClass(m.atractivo_pct)}`;
-        badge.textContent = `${m.atractivo_pct.toFixed(1)}%`;
-        const barWrap = document.createElement("div");
-        barWrap.className = "score-bar-wrap";
-        const barFill = document.createElement("div");
-        barFill.className = "score-bar-fill";
-        barFill.style.width = `${Math.min(100, Math.max(0, m.atractivo_pct))}%`;
-        barWrap.appendChild(barFill);
-        tdScore.append(badge, barWrap);
-
-        const tdName = document.createElement("td");
-        tdName.textContent = m.nombre_completo;
-
-        const tdCat = document.createElement("td");
-        tdCat.className = "muted";
-        tdCat.textContent = m.categoria;
-
-        const tdPrice = document.createElement("td");
-        tdPrice.textContent = formatUsdK(m.precio_min_usd, m.precio_max_usd);
-
-        const tdRent = document.createElement("td");
-        tdRent.textContent = formatRent(m.renta_min_usd, m.renta_max_usd);
-
-        const tdYield = document.createElement("td");
-        tdYield.textContent = `${m.yield_bruto_anual_pct.toFixed(1)}% (${m.ratio_renta_precio_pct.toFixed(2)}%/mes)`;
-
-        const tdNotes = document.createElement("td");
-        tdNotes.className = "muted";
-        tdNotes.textContent = m.notas;
-
-        const tdAction = document.createElement("td");
-        const btnSweep = document.createElement("button");
-        btnSweep.type = "button";
-        btnSweep.className = "btn-sweep-sm";
-        btnSweep.textContent = "Barrer";
-        btnSweep.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          selectMarketByQuery(m.query);
-          createSweepJob();
-        });
-        tdAction.appendChild(btnSweep);
-
-        tr.append(tdRank, tdScore, tdName, tdCat, tdPrice, tdRent, tdYield, tdNotes, tdAction);
-        tbody.appendChild(tr);
-      }
-    }
-
-    async function loadMarkets() {
-      try {
-        const resp = await fetch("/panel/api/mercados");
-        const data = await resp.json();
-        if (resp.ok && Array.isArray(data)) {
-          marketsList = data.slice().sort((a, b) => b.atractivo_pct - a.atractivo_pct);
-          populateCategoryFilter();
-          renderMarketSelector();
-          renderMarketsTable();
-        }
-      } catch (err) {
-        appendTelemetry(`Error cargando ranking de mercados: ${err}`);
-      }
-    }
-
-    function renderSweepPropertiesTabs() {
-      const tabsEl = document.getElementById("job-properties-tabs");
-      tabsEl.replaceChildren();
-      if (!currentSweepProperties) return;
-      const r = currentSweepProperties.resumen;
-      const defs = [
-        { key: "all", label: `Todas (${r.total})` },
-        { key: "enviada_aprobacion", label: `Enviadas a aprobación (${r.enviadas_aprobacion})` },
-        { key: "rechazada_directamente", label: `Rechazadas directamente (${r.rechazadas_directamente})` },
-        { key: "pendiente_analisis", label: `Pendientes (${r.pendientes_analisis})` },
-        { key: "error_analisis", label: `Con error (${r.errores_analisis})` },
-      ];
-      for (const def of defs) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = def.key === activePropertiesFilter ? "kpi-tab active" : "kpi-tab";
-        btn.textContent = def.label;
-        btn.addEventListener("click", () => {
-          activePropertiesFilter = def.key;
-          renderSweepPropertiesTabs();
-          renderSweepPropertiesTable();
-        });
-        tabsEl.appendChild(btn);
-      }
-    }
-
-    function renderSweepPropertiesTable() {
-      const tbody = document.getElementById("job-properties-tbody");
-      const statusEl = document.getElementById("job-properties-status");
-      tbody.replaceChildren();
-      if (!currentSweepProperties) return;
-
-      const todas = currentSweepProperties.propiedades || [];
-      const filtradas = activePropertiesFilter === "all"
-        ? todas
-        : todas.filter((p) => p.estado_analisis === activePropertiesFilter);
-
-      if (todas.length === 0) {
-        statusEl.textContent = "Este barrido aún no tiene propiedades persistidas en PostgreSQL.";
-        return;
-      }
-      statusEl.textContent =
-        `Mostrando ${filtradas.length} de ${todas.length} propiedades · ` +
-        `Analizadas: ${currentSweepProperties.resumen.analizadas} · ` +
-        `Enviadas a aprobación: ${currentSweepProperties.resumen.enviadas_aprobacion} · ` +
-        `Rechazadas directamente: ${currentSweepProperties.resumen.rechazadas_directamente}`;
-
-      for (const prop of filtradas) {
-        const tr = document.createElement("tr");
-
-        const tdEstado = document.createElement("td");
-        const badge = document.createElement("span");
-        badge.className = `badge prop-${prop.estado_analisis}`;
-        badge.textContent = prop.etiqueta_estado;
-        tdEstado.appendChild(badge);
-
-        const sub = document.createElement("div");
-        sub.className = "muted";
-        const partesSub = [];
-        if (prop.veredicto) partesSub.push(`veredicto: ${prop.veredicto}`);
-        if (prop.alerta_telegram_enviada) partesSub.push("Telegram enviado");
-        sub.textContent = partesSub.join(" · ");
-        if (partesSub.length > 0) tdEstado.appendChild(sub);
-
-        const tdProp = document.createElement("td");
-        const titleDiv = document.createElement("div");
-        titleDiv.textContent = prop.ubicacion;
-        tdProp.appendChild(titleDiv);
-
-        const locParts = [prop.ciudad, prop.codigo_postal].filter(Boolean);
-        if (locParts.length > 0) {
-          const locDiv = document.createElement("div");
-          locDiv.className = "muted";
-          locDiv.textContent = locParts.join(", ");
-          tdProp.appendChild(locDiv);
-        }
-
-        if (prop.contacto_vendedor) {
-          const contactDiv = document.createElement("div");
-          contactDiv.className = "muted";
-          contactDiv.textContent = `Contacto: ${prop.contacto_vendedor}`;
-          tdProp.appendChild(contactDiv);
-        }
-
-        const linksWrap = document.createElement("div");
-        linksWrap.style.display = "flex";
-        linksWrap.style.gap = "8px";
-        linksWrap.style.flexWrap = "wrap";
-        linksWrap.style.marginTop = "4px";
-
-        if (prop.url_origen && (prop.url_origen.startsWith("https://") || prop.url_origen.startsWith("http://"))) {
-          const link = document.createElement("a");
-          link.className = "prop-link";
-          link.href = prop.url_origen;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.textContent = "Ver publicación";
-          linksWrap.appendChild(link);
-        }
-
-        const fotos = Array.isArray(prop.imagenes) ? prop.imagenes.slice(0, 2) : [];
-        fotos.forEach((fotoUrl, idx) => {
-          if (typeof fotoUrl === "string" && (fotoUrl.startsWith("https://") || fotoUrl.startsWith("http://"))) {
-            const imgLink = document.createElement("a");
-            imgLink.className = "prop-link";
-            imgLink.href = fotoUrl;
-            imgLink.target = "_blank";
-            imgLink.rel = "noopener noreferrer";
-            imgLink.textContent = `Foto ${idx + 1}`;
-            linksWrap.appendChild(imgLink);
-          }
-        });
-
-        if (linksWrap.childNodes.length > 0) {
-          tdProp.appendChild(linksWrap);
-        }
-
-        const tdPlat = document.createElement("td");
-        tdPlat.textContent = prop.plataforma;
-
-        const tdPrecio = document.createElement("td");
-        tdPrecio.textContent = formatUsd(prop.precio_usd);
-
-        const tdMetrics = document.createElement("td");
-        const capTxt = prop.cap_rate_pct !== null && prop.cap_rate_pct !== undefined
-          ? `${Number(prop.cap_rate_pct).toFixed(2)}%`
-          : "—";
-        const capexTxt = prop.capex_estimado !== null && prop.capex_estimado !== undefined
-          ? formatUsd(prop.capex_estimado)
-          : "—";
-        tdMetrics.textContent = `Cap: ${capTxt} · CAPEX: ${capexTxt}`;
-
-        const tdMotivo = document.createElement("td");
-        tdMotivo.className = "muted";
-        tdMotivo.textContent = prop.motivo || (prop.analizada ? "Evaluada sin observaciones adicionales" : "Pendiente de evaluación en orquestador");
-
-        tr.append(tdEstado, tdProp, tdPlat, tdPrecio, tdMetrics, tdMotivo);
-        tbody.appendChild(tr);
-      }
-    }
-
-    function closeSweepPropertiesModal() {
-      document.getElementById("job-properties-modal").classList.remove("open");
-    }
-
-    async function openSweepProperties(job) {
-      const modal = document.getElementById("job-properties-modal");
-      const titleEl = document.getElementById("job-properties-title");
-      const subtitleEl = document.getElementById("job-properties-subtitle");
-      const statusEl = document.getElementById("job-properties-status");
-      const tbody = document.getElementById("job-properties-tbody");
-
-      titleEl.textContent = `Propiedades del barrido — ${job.query || job.job_id}`;
-      subtitleEl.textContent = `Job ID: ${job.job_id} · Estado: ${job.status || "desconocido"}`;
-      statusEl.textContent = "Cargando propiedades analizadas, enviadas a aprobación y rechazadas...";
-      tbody.replaceChildren();
-      document.getElementById("job-properties-tabs").replaceChildren();
-      activePropertiesFilter = "all";
-      currentSweepProperties = null;
-      modal.classList.add("open");
-
-      try {
-        const resp = await fetch(`/panel/api/barridos/${encodeURIComponent(job.job_id)}/propiedades`);
-        const data = await resp.json().catch(() => ({ detail: "Respuesta no válida del servidor" }));
-        if (!resp.ok) {
-          statusEl.textContent = `Error ${resp.status}: ${data.detail || JSON.stringify(data)}`;
-          return;
-        }
-        currentSweepProperties = data;
-        renderSweepPropertiesTabs();
-        renderSweepPropertiesTable();
-      } catch (err) {
-        statusEl.textContent = `Error consultando propiedades del barrido: ${err}`;
-      }
-    }
-
-    function renderJobsTable() {
-      const tbody = document.getElementById("jobs-tbody");
-      tbody.replaceChildren();
-      for (const job of jobsMap.values()) {
-        const tr = document.createElement("tr");
-        tr.className = "job-row";
-        tr.title = "Haz clic para ver el detalle del job";
-        tr.addEventListener("click", () => loadJobDetail(job.job_id));
-
-        const tdId = document.createElement("td");
-        tdId.textContent = job.job_id;
-
-        const tdStatus = document.createElement("td");
-        const badge = document.createElement("span");
-        badge.className = `badge status-${job.status}`;
-        badge.textContent = job.status;
-        tdStatus.appendChild(badge);
-
-        const tdQuery = document.createElement("td");
-        tdQuery.textContent = job.query;
-
-        const tdPlatforms = document.createElement("td");
-        tdPlatforms.textContent = (job.plataformas || []).join(", ");
-
-        const tdProps = document.createElement("td");
-        const btnProps = document.createElement("button");
-        btnProps.type = "button";
-        btnProps.className = "btn-icon-props";
-        btnProps.title = "Ver propiedades analizadas, enviadas a aprobación y rechazadas";
-        btnProps.setAttribute("aria-label", `Ver propiedades del barrido ${job.query || job.job_id}`);
-        btnProps.appendChild(createHouseListIcon());
-        const lbl = document.createElement("span");
-        lbl.textContent = "Ver";
-        btnProps.appendChild(lbl);
-        btnProps.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          openSweepProperties(job);
-        });
-        tdProps.appendChild(btnProps);
-
-        tr.append(tdId, tdStatus, tdQuery, tdPlatforms, tdProps);
-        tbody.appendChild(tr);
-      }
-    }
-
-    async function loadRecentJobs() {
-      try {
-        const resp = await fetch("/panel/api/barridos?limit=50");
-        const data = await resp.json();
-        if (resp.ok && Array.isArray(data)) {
-          for (const job of data) {
-            if (job.job_id) jobsMap.set(job.job_id, job);
-          }
-          renderJobsTable();
-        }
-      } catch (err) {
-        appendTelemetry(`Error cargando jobs automáticos: ${err}`);
-      }
-    }
-
-    async function loadMarketDataSources() {
-      try {
-        const resp = await fetch("/panel/api/datos-mercado");
-        const data = await resp.json();
-        document.getElementById("market-data-status").textContent = JSON.stringify(data, null, 2);
-        if (!resp.ok) appendTelemetry(`Error consultando fuentes directas: HTTP ${resp.status}`);
-      } catch (err) {
-        document.getElementById("market-data-status").textContent = `Error: ${err}`;
-        appendTelemetry(`Error cargando fuentes directas: ${err}`);
-      }
-    }
-
-    async function loadJobDetail(jobId) {
-      const detailEl = document.getElementById("job-detail");
-      if (!jobId) {
-        detailEl.textContent = "Escribe un job_id o crea un barrido para consultar su detalle.";
-        return;
-      }
-      try {
-        const resp = await fetch(`/panel/api/barridos/${encodeURIComponent(jobId)}`);
-        const data = await resp.json().catch(() => ({ detail: "Respuesta no válida del servidor" }));
-        if (!resp.ok) {
-          detailEl.textContent = `Error ${resp.status}: ${JSON.stringify(data, null, 2)}`;
-          return;
-        }
-        if (resp.ok && data.job_id) {
-          jobsMap.set(data.job_id, data);
-          document.getElementById("lookup-job-id").value = data.job_id;
-          renderJobsTable();
-        }
-        detailEl.textContent = JSON.stringify(data, null, 2);
-      } catch (err) {
-        detailEl.textContent = `Error consultando job ${jobId}: ${err}`;
-      }
-    }
-
-    async function createSweepJob() {
-      const query = document.getElementById("query-input").value.trim();
-      const resp = await fetch("/panel/api/barridos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, plataformas: ["zillow", "realtor", "redfin"] }),
-      });
-      const data = await resp.json();
-      if (resp.ok && data.job_id) {
-        jobsMap.set(data.job_id, data);
-        document.getElementById("lookup-job-id").value = data.job_id;
-        renderJobsTable();
-        document.getElementById("job-detail").textContent = JSON.stringify(data, null, 2);
-      } else {
-        document.getElementById("job-detail").textContent = JSON.stringify(data, null, 2);
-      }
-    }
-
-    function appendTelemetry(line) {
-      const list = document.getElementById("telemetry-log");
-      const li = document.createElement("li");
-      li.textContent = `[${new Date().toISOString()}] ${line}`;
-      list.prepend(li);
-      while (list.children.length > MAX_EVENTS) {
-        list.removeChild(list.lastChild);
-      }
-    }
-
-    function connectTelemetryWs() {
-      const statusEl = document.getElementById("ws-status");
-      if (wsConnection) wsConnection.close();
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      wsConnection = new WebSocket(`${proto}//${window.location.host}/v1/openclaw/ws/scraping-feed`);
-      wsConnection.onopen = () => {
-        statusEl.textContent = "Telemetría WS: conectado";
-        appendTelemetry("Conectado al feed de telemetría.");
-      };
-      wsConnection.onmessage = (ev) => appendTelemetry(ev.data);
-      wsConnection.onclose = () => {
-        statusEl.textContent = "Telemetría WS: desconectado";
-      };
-    }
-
-    document.getElementById("market-selector").addEventListener("change", (ev) => {
-      const val = ev.target.value;
-      if (val === "__custom__") {
-        selectedMarketQuery = "";
-        updateSelectedMarketSummary(null);
-        renderMarketsTable();
-        document.getElementById("query-input").focus();
-      } else if (val) {
-        selectMarketByQuery(val, { syncSelect: false });
-      }
-    });
-    document.getElementById("market-category-filter").addEventListener("change", renderMarketsTable);
-    document.getElementById("btn-create-job").addEventListener("click", createSweepJob);
-    document.getElementById("btn-lookup-job").addEventListener("click", () => {
-      const id = document.getElementById("lookup-job-id").value.trim();
-      loadJobDetail(id);
-    });
-    document.getElementById("btn-connect-ws").addEventListener("click", connectTelemetryWs);
-    document.getElementById("btn-close-properties-modal").addEventListener("click", closeSweepPropertiesModal);
-    document.getElementById("job-properties-modal").addEventListener("click", (ev) => {
-      if (ev.target === ev.currentTarget) closeSweepPropertiesModal();
-    });
-    document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") closeSweepPropertiesModal();
-    });
-
-    function switchPanelView(viewName) {
-      const jobsEl = document.getElementById("view-jobs");
-      const waEl = document.getElementById("view-whatsapp");
-      const tabJobs = document.getElementById("tab-jobs");
-      const tabWa = document.getElementById("tab-whatsapp");
-      if (viewName === "whatsapp") {
-        jobsEl.style.display = "none";
-        waEl.style.display = "block";
-        tabJobs.classList.remove("active");
-        tabWa.classList.add("active");
-        loadWhatsAppState();
-      } else {
-        waEl.style.display = "none";
-        jobsEl.style.display = "block";
-        tabWa.classList.remove("active");
-        tabJobs.classList.add("active");
-      }
-    }
-
-    let waContactsCache = [];
-    let waMessagesCache = [];
-    let waSelectedIndex = -1;
-
-    function escapeHtml(value) {
-      return String(value ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
-    }
-
-    function getMessagesForContact(c) {
-      if (!c) return [];
-      const tel = c.telefono_e164 || "";
-      const prop = (c.ubicacion || "").trim();
-      const matched = waMessagesCache.filter((m) => {
-        const peerMatch = tel && (m.to === tel || m.from === tel);
-        if (!peerMatch) return false;
-        if (prop && prop !== "Chat directo / Prueba" && m.property_label) {
-          return m.property_label === prop || m.direction === "inbound";
-        }
-        return true;
-      });
-      return matched.slice().reverse();
-    }
-
-    function renderWhatsAppMessages() {
-      const listEl = document.getElementById("wa-messages-list");
-      const c = waSelectedIndex >= 0 ? waContactsCache[waSelectedIndex] : null;
-      const selectedTo = document.getElementById("wa-to").value.trim();
-      const msgs = c
-        ? getMessagesForContact(c)
-        : (selectedTo
-          ? waMessagesCache.filter((m) => m.to === selectedTo || m.from === selectedTo).slice().reverse()
-          : waMessagesCache.slice().reverse());
-
-      if (!msgs.length) {
-        listEl.innerHTML = `<div class="muted">Sin mensajes enviados ni recibidos todavía para este contacto.</div>`;
-        return;
-      }
-      listEl.innerHTML = msgs.map((m) => {
-        const isIn = m.direction === "inbound";
-        const cls = isIn ? "inbound" : "outbound";
-        const err = m.error ? `<div style="color: #fca5a5; margin-top: 4px;">Error: ${escapeHtml(m.error)}</div>` : "";
-        const hora = escapeHtml((m.timestamp || "").slice(0, 19).replace("T", " "));
-        const st = isIn ? "Recibido" : (m.status === "sent" ? "✓ Enviado" : escapeHtml(m.status || ""));
-        return `
-          <div class="wa-bubble ${cls}">
-            <div>${escapeHtml(m.message || "")}</div>
-            ${err}
-            <div class="wa-bubble-meta">
-              <span>${hora}</span>
-              <span>${st}</span>
-            </div>
-          </div>
-        `;
-      }).join("");
-      listEl.scrollTop = listEl.scrollHeight;
-    }
-
-    function renderWhatsAppContactList() {
-      const listEl = document.getElementById("wa-contact-list");
-      const query = (document.getElementById("wa-contact-search").value || "").trim().toLowerCase();
-      const filtered = waContactsCache
-        .map((c, idx) => ({ c, idx }))
-        .filter(({ c }) => {
-          if (!query) return true;
-          return (
-            (c.ubicacion || "").toLowerCase().includes(query) ||
-            (c.agente || "").toLowerCase().includes(query) ||
-            (c.telefono_e164 || "").toLowerCase().includes(query)
-          );
-        });
-
-      if (!filtered.length) {
-        listEl.innerHTML = `<div class="muted" style="padding: 12px;">Sin contactos que coincidan.</div>`;
-        return;
-      }
-
-      listEl.innerHTML = filtered.map(({ c, idx }) => {
-        const activeCls = idx === waSelectedIndex ? "active" : "";
-        const badge = c.enviado
-          ? `<span class="badge badge-ok">Enviado</span>`
-          : `<span class="badge badge-warn">Pendiente</span>`;
-        const msgs = getMessagesForContact(c);
-        const lastMsg = msgs.length ? msgs[msgs.length - 1] : null;
-        const preview = lastMsg ? (lastMsg.message || "").slice(0, 52) : (c.agente || "Sin mensajes aún");
-        return `
-          <div class="wa-contact-item ${activeCls}" data-wa-idx="${idx}">
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-              <strong style="font-size: 0.85rem;">${escapeHtml(c.ubicacion)}</strong>
-              ${badge}
-            </div>
-            <div class="muted">${escapeHtml(c.telefono_e164)}${c.agente ? " · " + escapeHtml(c.agente) : ""}</div>
-            <div class="muted" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${escapeHtml(preview)}</div>
-          </div>
-        `;
-      }).join("");
-
-      listEl.querySelectorAll(".wa-contact-item").forEach((el) => {
-        el.addEventListener("click", () => selectWhatsAppContact(Number(el.dataset.waIdx)));
-      });
-    }
-
-    function selectWhatsAppContact(idx) {
-      if (!waContactsCache[idx]) return;
-      waSelectedIndex = idx;
-      const c = waContactsCache[idx];
-      document.getElementById("wa-to").value = c.telefono_e164 || "";
-      document.getElementById("wa-property").value = c.ubicacion || "";
-      document.getElementById("wa-price").value = Math.round(Number(c.precio_usd || 65000));
-      document.getElementById("wa-chat-title").textContent = c.ubicacion || c.telefono_e164;
-      document.getElementById("wa-chat-subtitle").textContent =
-        `${c.telefono_e164}${c.agente ? " · " + c.agente : ""}`;
-      document.getElementById("wa-contact-badge").innerHTML = c.enviado
-        ? `<span class="badge badge-ok">✅ Enviado (${getMessagesForContact(c).length})</span>`
-        : `<span class="badge badge-warn">⏳ Pendiente</span>`;
-      renderWhatsAppContactList();
-      renderWhatsAppMessages();
-    }
-
-    async function loadWhatsAppState() {
-      const statusEl = document.getElementById("wa-config-status");
-      const summaryEl = document.getElementById("wa-contacts-summary");
-      try {
-        const res = await fetch("/panel/api/whatsapp/estado");
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        statusEl.textContent =
-          `Número: ${data.phone_number || "N/A"} · Phone ID: ${data.phone_number_id || "N/A"} · ` +
-          `WABA: ${data.waba_id || "N/A"} · Token: ${data.configured ? "Configurado" : "Falta"} · ` +
-          `Modo: ${data.mode}`;
-
-        waContactsCache = data.contactos || [];
-        waMessagesCache = data.mensajes || [];
-        const sentCount = waContactsCache.filter((c) => c.enviado).length;
-        summaryEl.textContent = `${waContactsCache.length} chats · ${sentCount} enviados`;
-
-        if (waSelectedIndex < 0 && waContactsCache.length > 0) {
-          const firstWithMsgs = waContactsCache.findIndex((c) => c.total_mensajes > 0);
-          waSelectedIndex = firstWithMsgs >= 0 ? firstWithMsgs : 0;
-        }
-        if (waSelectedIndex >= 0 && waContactsCache[waSelectedIndex]) {
-          selectWhatsAppContact(waSelectedIndex);
-        } else {
-          renderWhatsAppContactList();
-          renderWhatsAppMessages();
-        }
-      } catch (err) {
-        statusEl.textContent = `Error cargando estado de WhatsApp: ${err.message}`;
-      }
-    }
-
-    async function loadWhatsAppDraft() {
-      const etapa = Number(document.getElementById("wa-stage").value || 1);
-      const ubicacion = document.getElementById("wa-property").value.trim() || "the property";
-      const precio = Number(document.getElementById("wa-price").value || 65000);
-      const feedbackEl = document.getElementById("wa-send-feedback");
-      feedbackEl.textContent = "Generando guía...";
-      try {
-        const res = await fetch("/panel/api/whatsapp/borrador", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ etapa, ubicacion, precio_usd: precio }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        document.getElementById("wa-message").value = data.mensaje || "";
-        feedbackEl.textContent = `Guía de Etapa ${etapa} cargada. Adáptala antes de enviar.`;
-      } catch (err) {
-        feedbackEl.textContent = `Error generando guía: ${err.message}`;
-      }
-    }
-
-    async function sendWhatsAppMessage() {
-      const to = document.getElementById("wa-to").value.trim();
-      const property_label = document.getElementById("wa-property").value.trim();
-      const message = document.getElementById("wa-message").value.trim();
-      const force_live = document.getElementById("wa-force-live").checked;
-      const feedbackEl = document.getElementById("wa-send-feedback");
-      if (!to || !message) {
-        feedbackEl.textContent = "Ingresa el teléfono destino (+1...) y el mensaje.";
-        return;
-      }
-      feedbackEl.textContent = "Enviando...";
-      try {
-        const res = await fetch("/panel/api/whatsapp/enviar", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ to, message, property_label, force_live }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        feedbackEl.textContent = data.error
-          ? `Error Meta (${data.status}): ${data.error}`
-          : `Mensaje registrado (${data.status}${data.provider_message_id ? " · " + data.provider_message_id : ""}).`;
-        await loadWhatsAppState();
-      } catch (err) {
-        feedbackEl.textContent = `Error al enviar: ${err.message}`;
-      }
-    }
-
-    document.getElementById("tab-jobs").addEventListener("click", () => switchPanelView("jobs"));
-    document.getElementById("tab-whatsapp").addEventListener("click", () => switchPanelView("whatsapp"));
-    document.getElementById("wa-contact-search").addEventListener("input", renderWhatsAppContactList);
-    document.getElementById("btn-wa-refresh").addEventListener("click", loadWhatsAppState);
-    document.getElementById("btn-wa-draft").addEventListener("click", loadWhatsAppDraft);
-    document.getElementById("btn-wa-send").addEventListener("click", sendWhatsAppMessage);
-
-    loadMarkets();
-    loadRecentJobs();
-    loadMarketDataSources();
-    setInterval(loadRecentJobs, 15000);
-    setInterval(loadMarketDataSources, 30000);
-    setInterval(() => {
-      if (document.getElementById("view-whatsapp").style.display !== "none") {
-        loadWhatsAppState();
-      }
-    }, 10000);
-  </script>
+  <script type="module" src="/panel/static/js/app.js"></script>
 </body>
 
 </html>
