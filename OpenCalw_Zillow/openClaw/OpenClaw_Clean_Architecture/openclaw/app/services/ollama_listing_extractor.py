@@ -341,16 +341,23 @@ def extraer_viviendas_determinista(
         if len(viviendas) >= max_items:
             break
         prev_end = hits[idx - 1][1] if idx > 0 else 0
-        inicio = max(prev_end, pos - 90)
+        inicio = max(prev_end, pos - 280)
         siguiente_pos = hits[idx + 1][0] if idx + 1 < len(hits) else len(markdown)
-        limite_sig = max(end_pos, siguiente_pos - 28) if idx + 1 < len(hits) else len(markdown)
+        if idx + 1 < len(hits):
+            ventana_sig_ini = max(end_pos, siguiente_pos - 280)
+            corte_img = markdown.rfind("[![", ventana_sig_ini, siguiente_pos)
+            if corte_img == -1:
+                corte_img = markdown.rfind("![", ventana_sig_ini, siguiente_pos)
+            limite_sig = corte_img if corte_img != -1 else max(end_pos, siguiente_pos - 28)
+        else:
+            limite_sig = len(markdown)
         fin = min(len(markdown), limite_sig, end_pos + 900)
-        enlace_previo = markdown[max(prev_end, pos - 28) : pos]
+        enlace_previo = markdown[max(prev_end, pos - 280) : pos]
         cuerpo_post = markdown[end_pos:fin]
         fragmento = markdown[inicio:fin]
 
         precio = (
-            _extraer_precio_tarjeta(enlace_previo)
+            _extraer_precio_tarjeta(enlace_previo[-60:])
             or _extraer_precio_tarjeta(cuerpo_post)
             or _extraer_precio_tarjeta(fragmento)
         )
@@ -386,6 +393,18 @@ def extraer_viviendas_determinista(
             rechazadas.append({"motivo": "sin_direccion", "fragmento": url[:160]})
             continue
 
+        # Evitar cruzar la URL de una propiedad con la dirección de otra tarjeta adyacente
+        m_dir_num = re.match(r"^\s*(\d{1,6})\b", direccion)
+        m_url_num = re.search(r"/(?:homedetails|realestateandhomes-detail|[A-Z]{2}/[^/]+|home)/(\d{1,6})[-_]", url, re.IGNORECASE)
+        if m_dir_num and m_url_num and m_dir_num.group(1) != m_url_num.group(1):
+            rechazadas.append(
+                {
+                    "motivo": f"url_direccion_no_coincide:{m_url_num.group(1)}!={m_dir_num.group(1)}",
+                    "fragmento": f"{direccion[:80]} | {url[:80]}",
+                }
+            )
+            continue
+
         if estado_objetivo and estado_detectado and estado_detectado != estado_objetivo:
             rechazadas.append(
                 {
@@ -406,7 +425,9 @@ def extraer_viviendas_determinista(
                 contacto_vendedor = candidato[:120]
 
         imagenes: list[str] = []
-        for img in _CARD_IMAGE_RE.findall(fragmento):
+        # Priorizar la imagen envuelta directamente en el mismo enlace [![...](img)](url)
+        img_candidates = _CARD_IMAGE_RE.findall(enlace_previo) + _CARD_IMAGE_RE.findall(cuerpo_post)
+        for img in img_candidates:
             low = img.lower()
             if not any(tok in low for tok in _IGNORED_IMG_TOKENS) and img not in imagenes:
                 imagenes.append(img)

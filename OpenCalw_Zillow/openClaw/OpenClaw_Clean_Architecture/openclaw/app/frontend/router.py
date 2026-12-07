@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -26,6 +27,7 @@ from app.frontend.sweep_properties import (
     obtener_propiedades_por_barrido,
 )
 from app.models.contracts import BarridoRequest, JobResponse
+from app.services.inbound_model_agent import procesar_mensaje_entrante_con_modelo
 from app.services.market_data import fuentes_directas_mercado
 from app.services.negotiation_reporter import construir_correo_etapa_vendedor
 
@@ -53,6 +55,9 @@ async def servir_static_panel(file_path: str) -> FileResponse:
     media_types = {
         ".js": "application/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8",
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".svg": "image/svg+xml",
     }
     media_type = media_types.get(target.suffix.lower())
     return FileResponse(path=target, media_type=media_type, headers={"Cache-Control": "no-cache"})
@@ -387,4 +392,12 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
                 }
                 await redis_client.lpush(WA_MESSAGES_KEY, json.dumps(registro))
                 await redis_client.ltrim(WA_MESSAGES_KEY, 0, 99)
+                asyncio.create_task(
+                    procesar_mensaje_entrante_con_modelo(
+                        channel="whatsapp",
+                        sender=str(registro["from"]),
+                        message=str(registro["message"]),
+                        property_label=str(registro["property_label"]),
+                    )
+                )
     return {"status": "ok"}

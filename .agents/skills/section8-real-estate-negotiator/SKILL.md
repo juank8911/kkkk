@@ -108,7 +108,17 @@ Modela por separado:
 
 Cuenta el HAP como ingreso solo cuando la unidad, el arrendamiento y el contrato HAP estén debidamente aprobados y vigentes. No supongas pago por vacancia.
 
-### D. Contacto inicial y descubrimiento
+### D. Orden de comunicaciones, contacto inicial y descubrimiento
+
+#### Prioridad y orden de canales de comunicación
+1. **Canal principal — WhatsApp:** si la propiedad o el contacto cuenta con un número de WhatsApp disponible, **inicia y mantén toda la comunicación por WhatsApp**.
+2. **Canal alternativo — Correo electrónico:** si la propiedad **no** tiene número de WhatsApp disponible, envía el primer contacto por **correo electrónico** y **solicita en ese primer mensaje un número de WhatsApp** para continuar la conversación de forma más ágil.
+3. **Cambio automático de canal:** si el vendedor o agente responde el correo facilitando un número de WhatsApp, **continúa la comunicación y el seguimiento por WhatsApp** desde ese momento, dejando constancia en la bitácora.
+
+#### Uso de plantillas y mensajes por etapas
+- Los mensajes o plantillas de las etapas de negociación son **únicamente una guía de referencia**, nunca un guion fijo obligatorio.
+- Adapta cada mensaje al contexto real de la conversación, al tono del vendedor y al canal (más breve, natural y conversacional en WhatsApp; un poco más estructurado en correo), respondiendo directamente a lo que el contacto haya dicho antes de avanzar a la siguiente etapa.
+
 No envíes propuesta económica en el primer contacto, salvo autorización expresa del usuario.
 
 Objetivo del primer contacto: confirmar que el inmueble sigue disponible, quién decide, motivo/tiempo de venta, condición general, ocupación y disposición a conversar sobre términos flexibles.

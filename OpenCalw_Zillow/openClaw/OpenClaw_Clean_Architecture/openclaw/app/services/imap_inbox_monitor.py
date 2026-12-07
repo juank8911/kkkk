@@ -15,6 +15,7 @@ from typing import Any
 from app.core.config import settings
 from app.core.redis_client import redis_client
 from app.orchestrator.nodes.telegram_alert import TelegramNotifierAdapter
+from app.services.inbound_model_agent import procesar_mensaje_entrante_con_modelo
 from app.services.negotiation_reporter import redactar_respuesta_contextual_ia
 
 logger = logging.getLogger("OpenClaw.ImapMonitor")
@@ -153,6 +154,12 @@ async def revisar_bandeja_y_notificar(
     tg = notifier or TelegramNotifierAdapter()
     enviados = 0
     for correo in nuevos:
+        await procesar_mensaje_entrante_con_modelo(
+            channel="email",
+            sender=correo.remitente,
+            subject=correo.asunto,
+            message=correo.vista,
+        )
         asunto_sug, cuerpo_sug = await redactar_respuesta_contextual_ia(
             remitente=correo.remitente,
             asunto=correo.asunto,

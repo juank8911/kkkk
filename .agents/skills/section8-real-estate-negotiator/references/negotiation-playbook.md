@@ -1,10 +1,21 @@
 # Guía de contacto y negociación
 
+## Orden obligatorio de comunicaciones (regla del agente/modelo)
+
+1. **WhatsApp primero:** si la propiedad o el contacto tiene número de WhatsApp disponible, inicia y mantén toda la comunicación por **WhatsApp**.
+2. **Correo como respaldo:** si no tiene WhatsApp, inicia por **correo electrónico** y **solicita en el primer mensaje un número de WhatsApp** para continuar por esa vía.
+3. **Migración inmediata a WhatsApp:** si el vendedor o agente responde el correo con un número de WhatsApp, el agente/modelo debe **seguir la comunicación por WhatsApp** desde ese momento.
+
+## Uso de mensajes y plantillas por etapas (solo guía)
+
+- Los mensajes de ejemplo y las 4 etapas son **únicamente una guía de referencia**, no un texto fijo obligatorio.
+- El agente/modelo debe adaptar el saludo, el tono y las preguntas de forma natural según lo que responda el contacto y según el canal (más breve y directo en WhatsApp; más estructurado en correo).
+
 ## Objetivo del primer contacto
 
 Descubrir disponibilidad, autoridad, motivación, estado físico y flexibilidad de términos. No presentar una oferta económica en el primer mensaje, salvo autorización explícita.
 
-## Mensaje inicial de ejemplo (no enviar sin aprobación)
+## Mensaje inicial de ejemplo (solo guía — adaptar al contexto y canal)
 
 Subject: Question about the property at [ADDRESS]
 
