@@ -414,6 +414,40 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
             )
         return {"status": "ok"}
 
+
+@router.post("/panel/api/telnyx/sms-webhook", summary="Recepción de SMS entrantes de Telnyx")
+async def telnyx_sms_webhook(request: Request) -> dict[str, str]:
+    """Guarda los SMS entrantes de Telnyx en Redis (útil para códigos OTP)."""
+    payload = await request.json()
+    data = payload.get("data") or {}
+    ev_type = str(data.get("event_type") or "")
+    p = data.get("payload") or {}
+    if ev_type == "message.received" or p.get("direction") == "inbound":
+        rec = {
+            "id": str(p.get("id") or f"sms-{uuid4().hex[:8]}"),
+            "from": str((p.get("from") or {}).get("phone_number") or ""),
+            "to": str(((p.get("to") or [{}])[0]).get("phone_number") or ""),
+            "text": str(p.get("text") or ""),
+            "received_at": str(p.get("received_at") or datetime.now(UTC).isoformat()),
+        }
+        await redis_client.lpush("openclaw:telnyx:sms", json.dumps(rec))
+        await redis_client.ltrim("openclaw:telnyx:sms", 0, 49)
+    return {"status": "ok"}
+
+
+@router.get("/panel/api/telnyx/sms", summary="Lista últimos SMS recibidos en Telnyx")
+async def listar_telnyx_sms() -> dict[str, object]:
+    """Devuelve los últimos SMS entrantes recibidos por Telnyx."""
+    crudos = await redis_client.lrange("openclaw:telnyx:sms", 0, 19)
+    mensajes: list[dict[str, object]] = []
+    for item in crudos or []:
+        txt = item.decode("utf-8") if isinstance(item, bytes) else str(item)
+        try:
+            mensajes.append(json.loads(txt))
+        except ValueError:
+            continue
+    return {"mensajes": mensajes}
+
     # 2. Formato Meta Cloud API (respaldo)
     for entry in payload.get("entry") or []:
         for change in entry.get("changes") or []:
@@ -456,3 +490,37 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
                     )
                 )
     return {"status": "ok"}
+
+
+@router.post("/panel/api/telnyx/sms-webhook", summary="Recepción de SMS entrantes de Telnyx")
+async def telnyx_sms_webhook(request: Request) -> dict[str, str]:
+    """Guarda los SMS entrantes de Telnyx en Redis (útil para códigos OTP)."""
+    payload = await request.json()
+    data = payload.get("data") or {}
+    ev_type = str(data.get("event_type") or "")
+    p = data.get("payload") or {}
+    if ev_type == "message.received" or p.get("direction") == "inbound":
+        rec = {
+            "id": str(p.get("id") or f"sms-{uuid4().hex[:8]}"),
+            "from": str((p.get("from") or {}).get("phone_number") or ""),
+            "to": str(((p.get("to") or [{}])[0]).get("phone_number") or ""),
+            "text": str(p.get("text") or ""),
+            "received_at": str(p.get("received_at") or datetime.now(UTC).isoformat()),
+        }
+        await redis_client.lpush("openclaw:telnyx:sms", json.dumps(rec))
+        await redis_client.ltrim("openclaw:telnyx:sms", 0, 49)
+    return {"status": "ok"}
+
+
+@router.get("/panel/api/telnyx/sms", summary="Lista últimos SMS recibidos en Telnyx")
+async def listar_telnyx_sms() -> dict[str, object]:
+    """Devuelve los últimos SMS entrantes recibidos por Telnyx."""
+    crudos = await redis_client.lrange("openclaw:telnyx:sms", 0, 19)
+    mensajes: list[dict[str, object]] = []
+    for item in crudos or []:
+        txt = item.decode("utf-8") if isinstance(item, bytes) else str(item)
+        try:
+            mensajes.append(json.loads(txt))
+        except ValueError:
+            continue
+    return {"mensajes": mensajes}

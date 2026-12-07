@@ -23,6 +23,7 @@ export const panelApi = {
       body: JSON.stringify({ query, plataformas }),
     }),
   getWhatsAppState: () => requestJson("/panel/api/whatsapp/estado"),
+  getEvolutionQr: () => requestJson("/panel/api/whatsapp/evolution/qr"),
   getWhatsAppDraft: (etapa, ubicacion, precio_usd) =>
     requestJson("/panel/api/whatsapp/borrador", {
       method: "POST",

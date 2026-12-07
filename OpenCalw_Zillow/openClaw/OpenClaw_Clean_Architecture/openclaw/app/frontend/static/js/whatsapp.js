@@ -250,8 +250,48 @@ export function createWhatsAppController() {
     byId("wa-guide-drawer")?.classList.toggle("open");
   }
 
+  async function openEvolutionQrModal() {
+    const modal = byId("wa-qr-modal");
+    const statusEl = byId("wa-qr-status");
+    const imgEl = byId("wa-qr-img");
+    if (!modal || !statusEl || !imgEl) return;
+    modal.classList.add("open");
+    statusEl.textContent = "Consultando Evolution API...";
+    imgEl.classList.add("hidden");
+    try {
+      const { ok, data } = await panelApi.getEvolutionQr();
+      if (!ok || !data.configured) {
+        statusEl.textContent = "Evolution API no configurada.";
+        return;
+      }
+      if (data.state === "open") {
+        statusEl.textContent = `✅ Instancia "${data.instance}" conectada y lista para enviar/recibir.`;
+        return;
+      }
+      if (data.qr_base64) {
+        imgEl.src = data.qr_base64;
+        imgEl.classList.remove("hidden");
+        statusEl.textContent = `Escanea este QR en WhatsApp → Dispositivos vinculados (estado: ${data.state}).`;
+      } else {
+        statusEl.textContent = `Estado: ${data.state}. Pulsa Actualizar QR en unos segundos.`;
+      }
+    } catch (err) {
+      statusEl.textContent = `Error consultando QR: ${err.message}`;
+    }
+  }
+
+  function closeEvolutionQrModal() {
+    byId("wa-qr-modal")?.classList.remove("open");
+  }
+
   function bindEvents() {
     byId("btn-wa-toggle-guide")?.addEventListener("click", toggleGuideDrawer);
+    byId("btn-wa-qr")?.addEventListener("click", openEvolutionQrModal);
+    byId("btn-refresh-wa-qr")?.addEventListener("click", openEvolutionQrModal);
+    byId("btn-close-wa-qr")?.addEventListener("click", closeEvolutionQrModal);
+    byId("wa-qr-modal")?.addEventListener("click", (ev) => {
+      if (ev.target === ev.currentTarget) closeEvolutionQrModal();
+    });
     byId("btn-wa-quick-guide")?.addEventListener("click", toggleGuideDrawer);
     byId("wa-contact-search")?.addEventListener("input", renderContactList);
     byId("btn-wa-refresh")?.addEventListener("click", loadState);
