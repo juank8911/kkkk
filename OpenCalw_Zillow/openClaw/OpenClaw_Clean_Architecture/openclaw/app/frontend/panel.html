@@ -1511,6 +1511,11 @@
     loadMarketDataSources();
     setInterval(loadRecentJobs, 15000);
     setInterval(loadMarketDataSources, 30000);
+    setInterval(() => {
+      if (document.getElementById("view-whatsapp").style.display !== "none") {
+        loadWhatsAppState();
+      }
+    }, 10000);
   </script>
 </body>
 

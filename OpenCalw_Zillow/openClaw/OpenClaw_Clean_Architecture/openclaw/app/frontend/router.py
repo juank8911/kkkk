@@ -170,7 +170,10 @@ async def whatsapp_estado_panel() -> dict[str, object]:
         except ValueError:
             continue
         mensajes.append(msg)
-        tel_key = str(msg.get("to") or msg.get("from") or "").strip()
+        if msg.get("direction") == "inbound":
+            tel_key = str(msg.get("from") or "").strip()
+        else:
+            tel_key = str(msg.get("to") or msg.get("from") or "").strip()
         if tel_key:
             conteo_por_tel[tel_key] = conteo_por_tel.get(tel_key, 0) + 1
         if msg.get("direction") == "outbound":
