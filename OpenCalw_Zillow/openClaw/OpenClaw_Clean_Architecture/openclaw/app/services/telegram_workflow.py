@@ -30,6 +30,7 @@ from app.orchestrator.nodes.telegram_alert import (
     TelegramNotifierAdapter,
     extraer_contacto_vendedor,
 )
+from app.services.inbound_model_agent import iniciar_comunicacion_aprobada
 from app.services.negotiation_reporter import (
     construir_correo_etapa_vendedor,
     construir_respuesta_ingles_vendedor,
@@ -486,7 +487,22 @@ async def procesar_interaccion_telegram(
                 contacto_vendedor=contacto,
                 sin_condiciones=sin_cond,
             )
-            await bot.answer_callback_query(cb_id, "Negociación Seller Financing iniciada (EN)")
+            comunicacion = await iniciar_comunicacion_aprobada(
+                ubicacion=prop.ubicacion,
+                url_origen=prop.url_origen,
+                precio_publicado_usd=float(prop.precio_usd),
+                precio_oferta_usd=float(oferta.importe_usd),
+                contacto_vendedor=contacto,
+                datos_crudos=prop.datos_crudos,
+                condiciones=condiciones,
+                borrador_guia=borrador,
+            )
+            canal_txt = (
+                f"📲 Comunicación iniciada por {comunicacion['channel'].upper()} ({comunicacion.get('target')}) — enviado: {comunicacion['ok']}"
+                if comunicacion.get("channel") != "none"
+                else "⚠️ Sin WhatsApp ni correo del vendedor: usa 'Agregar correo' para enviar el primer contacto."
+            )
+            await bot.answer_callback_query(cb_id, "Negociación iniciada y comunicación enviada")
             await bot.send_message(
                 chat_id,
                 "🤝 NEGOCIACIÓN INICIADA (SELLER FINANCING · INGLÉS)\n"
@@ -495,11 +511,11 @@ async def procesar_interaccion_telegram(
                 f"Precio inicio: ${float(oferta.importe_usd):,.0f}\n"
                 f"Estrategia: {estrategia_seller_financing_resumen()}\n"
                 f"Contacto/Vendedor: {contacto}\n"
+                f"{canal_txt}\n"
                 f"Publicación: {prop.url_origen}\n\n"
-                f"Borrador en inglés listo para enviar al vendedor:\n\n{borrador}\n\n"
-                f"Cuando el vendedor responda, regístralo con:\n/msg {str(oferta.id)[:8]} <mensaje del vendedor>",
+                f"Referencia utilizada:\n\n{borrador}",
             )
-            return {"status": "negociacion_iniciada", "oferta_id": str(oferta.id)}
+            return {"status": "negociacion_iniciada", "oferta_id": str(oferta.id), "comunicacion": comunicacion}
 
         if accion == "neg_cancel":
             await _limpiar_pendiente(chat_id)
@@ -604,6 +620,21 @@ async def procesar_interaccion_telegram(
         contacto_vendedor=contacto,
         sin_condiciones=sin_cond,
     )
+    comunicacion = await iniciar_comunicacion_aprobada(
+        ubicacion=prop.ubicacion,
+        url_origen=prop.url_origen,
+        precio_publicado_usd=float(prop.precio_usd),
+        precio_oferta_usd=float(oferta.importe_usd),
+        contacto_vendedor=contacto,
+        datos_crudos=prop.datos_crudos,
+        condiciones=condiciones,
+        borrador_guia=borrador,
+    )
+    canal_txt = (
+        f"📲 Comunicación iniciada por {comunicacion['channel'].upper()} ({comunicacion.get('target')}) — enviado: {comunicacion['ok']}"
+        if comunicacion.get("channel") != "none"
+        else "⚠️ Sin WhatsApp ni correo del vendedor: agrega el correo para iniciar el contacto."
+    )
     modo_txt = (
         "TAL CUAL · SELLER FINANCING" if sin_cond else "CON TUS INSTRUCCIONES · SELLER FINANCING"
     )
@@ -615,12 +646,13 @@ async def procesar_interaccion_telegram(
         f"Precio propuesto: ${float(oferta.importe_usd):,.0f}\n"
         f"Estrategia: {estrategia_seller_financing_resumen()}\n"
         f"Contacto/Vendedor: {contacto}\n"
+        f"{canal_txt}\n"
         f"Publicación: {prop.url_origen}\n\n"
-        f"Borrador en inglés listo para enviar al vendedor:\n\n{borrador}\n\n"
-        f"Cuando el vendedor responda, regístralo con:\n/msg {str(oferta.id)[:8]} <mensaje del vendedor>",
+        f"Referencia utilizada:\n\n{borrador}",
     )
     return {
         "status": "negociacion_iniciada",
         "oferta_id": str(oferta.id),
         "sin_condiciones": sin_cond,
+        "comunicacion": comunicacion,
     }

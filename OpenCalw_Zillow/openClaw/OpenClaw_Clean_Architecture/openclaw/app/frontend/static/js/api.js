@@ -2,8 +2,10 @@
  * Cliente HTTP/WebSocket encapsulado para el panel OpenClaw.
  */
 
+const BASE_PREFIX = window.location.pathname.startsWith("/accountari") ? "/accountari" : "";
+
 async function requestJson(url, options = {}) {
-  const resp = await fetch(url, options);
+  const resp = await fetch(`${BASE_PREFIX}${url}`, options);
   const data = await resp.json().catch(() => ({ detail: "Respuesta no válida del servidor" }));
   return { ok: resp.ok, status: resp.status, data };
 }
@@ -35,6 +37,6 @@ export const panelApi = {
     }),
   createTelemetrySocket: () => {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    return new WebSocket(`${proto}//${window.location.host}/v1/openclaw/ws/scraping-feed`);
+    return new WebSocket(`${proto}//${window.location.host}${BASE_PREFIX}/v1/openclaw/ws/scraping-feed`);
   },
 };

@@ -20,6 +20,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.redis_client import redis_client
+from app.services.whatsapp_provider import enviar_whatsapp_texto, whatsapp_configurado
 
 logger = logging.getLogger("OpenClaw.InboundModelAgent")
 
@@ -151,7 +152,9 @@ async def _tool_send_whatsapp_message(args: dict[str, Any]) -> dict[str, Any]:
     if not _E164_RE.match(destino) or not mensaje:
         return {"ok": False, "error": "Número E.164 o mensaje inválido"}
 
-    usar_live = settings.OPENCLAW_OUTREACH_MODE == "live"
+    usar_live = whatsapp_configurado() and (
+        settings.OPENCLAW_OUTREACH_MODE == "live" or bool(args.get("reply_to_inbound"))
+    )
     registro: dict[str, Any] = {
         "id": f"wa-ai-{uuid4().hex[:10]}",
         "direction": "outbound",
@@ -168,38 +171,10 @@ async def _tool_send_whatsapp_message(args: dict[str, Any]) -> dict[str, Any]:
     }
 
     if usar_live:
-        phone_id = settings.WHATSAPP_PHONE_NUMBER_ID.strip()
-        token = settings.WHATSAPP_ACCESS_TOKEN.strip()
-        if not phone_id or not token:
-            registro["status"] = "error"
-            registro["error"] = "Faltan credenciales de WhatsApp en servidor"
-        else:
-            url = f"https://graph.facebook.com/v21.0/{phone_id}/messages"
-            body = {
-                "messaging_product": "whatsapp",
-                "recipient_type": "individual",
-                "to": destino.lstrip("+"),
-                "type": "text",
-                "text": {"preview_url": False, "body": mensaje},
-            }
-            try:
-                async with httpx.AsyncClient(timeout=20.0) as client:
-                    resp = await client.post(
-                        url,
-                        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                        json=body,
-                    )
-                data = resp.json()
-                if resp.status_code >= 400:
-                    registro["status"] = "error"
-                    registro["error"] = str((data.get("error") or {}).get("message") or data)
-                else:
-                    msgs = data.get("messages") or []
-                    registro["status"] = "sent"
-                    registro["provider_message_id"] = msgs[0].get("id") if msgs else ""
-            except Exception as exc:  # noqa: BLE001
-                registro["status"] = "error"
-                registro["error"] = str(exc)
+        res_envio = await enviar_whatsapp_texto(to_e164=destino, message=mensaje)
+        registro["status"] = res_envio["status"]
+        registro["provider_message_id"] = res_envio["provider_message_id"]
+        registro["error"] = res_envio["error"]
 
     await redis_client.lpush(WA_MESSAGES_KEY, json.dumps(registro))
     await redis_client.ltrim(WA_MESSAGES_KEY, 0, 99)
@@ -306,9 +281,17 @@ async def procesar_mensaje_entrante_con_modelo(
     tool_results: list[dict[str, Any]] = []
     assistant_content = ""
     status_run = "completed"
+    error_detail = ""
+
+    payload["messages"][1]["content"] = (
+        "Llegó un mensaje entrante. Interpreta lo que escribió el contacto y responde de forma natural "
+        "siguiendo tus instrucciones. Si el canal es whatsapp, llama a `send_whatsapp_message` con "
+        f"`to_e164`: `{sender}` y tu respuesta. Contexto:\n"
+        + json.dumps(contexto_usuario, ensure_ascii=False)
+    )
 
     try:
-        async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 45.0)) as client:
+        async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 90.0)) as client:
             resp = await client.post(url, headers=headers, json=payload)
         resp.raise_for_status()
         data = resp.json()
@@ -323,17 +306,36 @@ async def procesar_mensaje_entrante_con_modelo(
                     raw_args = json.loads(raw_args)
                 except ValueError:
                     raw_args = {}
-            res = await ejecutar_herramienta_modelo(fn_name, raw_args if isinstance(raw_args, dict) else {})
+            parsed_args = raw_args if isinstance(raw_args, dict) else {}
+            if fn_name == "send_whatsapp_message" and channel == "whatsapp":
+                parsed_args.setdefault("reply_to_inbound", True)
+            res = await ejecutar_herramienta_modelo(fn_name, parsed_args)
             tool_results.append({"tool": fn_name, "result": res})
+
+        # Respaldo: si el modelo respondió en texto plano sin emitir tool_calls en WhatsApp,
+        # enviamos esa respuesta generada por el modelo al contacto por WhatsApp.
+        if not tool_results and channel == "whatsapp" and assistant_content and _E164_RE.match(sender.strip()):
+            res = await ejecutar_herramienta_modelo(
+                "send_whatsapp_message",
+                {
+                    "to_e164": sender.strip(),
+                    "message": assistant_content,
+                    "property_label": property_label,
+                    "reply_to_inbound": True,
+                },
+            )
+            tool_results.append({"tool": "send_whatsapp_message", "result": res})
     except Exception as exc:  # noqa: BLE001
         status_run = "model_error"
-        logger.warning("inbound_model_agent_error", extra={"error": str(exc), "sender": sender})
+        error_detail = str(exc)
+        logger.warning("inbound_model_agent_error", extra={"error": error_detail, "sender": sender})
 
     run_record = {
         "id": f"run-{uuid4().hex[:8]}",
         "channel": channel,
         "sender": sender,
         "status": status_run,
+        "error": error_detail,
         "tools_executed": tool_results,
         "assistant_content": assistant_content[:500],
         "timestamp": datetime.now(UTC).isoformat(),
@@ -344,3 +346,153 @@ async def procesar_mensaje_entrante_con_modelo(
     except Exception:  # noqa: BLE001
         pass
     return run_record
+
+
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_PHONE_RE = re.compile(r"(?:\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?[\s.\-]?(\d{3})[\s.\-]?(\d{4})")
+
+
+def extraer_canales_contacto(contacto: str | None, datos_crudos: dict[str, Any] | None = None) -> tuple[str | None, str | None]:
+    """Extrae (whatsapp_e164, email) desde el contacto del vendedor o datos crudos."""
+    blob_partes = [str(contacto or "")]
+    if isinstance(datos_crudos, dict):
+        for k in ("contacto_vendedor", "seller_phone", "agent_phone", "phone", "whatsapp", "email", "seller_email"):
+            if datos_crudos.get(k):
+                blob_partes.append(str(datos_crudos[k]))
+    blob = " | ".join(blob_partes)
+
+    wa_e164: str | None = None
+    m_e164 = re.search(r"\+[1-9]\d{7,14}", blob)
+    if m_e164:
+        wa_e164 = m_e164.group(0)
+    else:
+        m_us = _PHONE_RE.search(blob)
+        if m_us:
+            wa_e164 = f"+1{m_us.group(1)}{m_us.group(2)}{m_us.group(3)}"
+
+    m_mail = _EMAIL_RE.search(blob)
+    email_addr = m_mail.group(0) if m_mail else None
+    return wa_e164, email_addr
+
+
+async def iniciar_comunicacion_aprobada(
+    *,
+    ubicacion: str,
+    url_origen: str,
+    precio_publicado_usd: float,
+    precio_oferta_usd: float,
+    contacto_vendedor: str | None,
+    datos_crudos: dict[str, Any] | None,
+    condiciones: str,
+    borrador_guia: str,
+) -> dict[str, Any]:
+    """Al aprobar una propiedad en Telegram, invoca al modelo para iniciar la negociación por WhatsApp o correo."""
+    wa_e164, email_addr = extraer_canales_contacto(contacto_vendedor, datos_crudos)
+    if not wa_e164 and ubicacion:
+        try:
+            override = await redis_client.hget(WA_CONTACT_OVERRIDES_KEY, ubicacion)
+            if override:
+                wa_e164 = override.decode("utf-8") if isinstance(override, bytes) else str(override)
+        except Exception:  # noqa: BLE001
+            pass
+
+    if not wa_e164 and not email_addr:
+        return {"ok": False, "channel": "none", "detail": "Sin teléfono/WhatsApp ni correo del vendedor"}
+
+    canal = "whatsapp" if wa_e164 else "email"
+    instrucciones = cargar_instrucciones_agente()
+    contexto = {
+        "evento": "approved_property_outreach",
+        "canal_obligatorio": canal,
+        "whatsapp_e164": wa_e164,
+        "email_destino": email_addr,
+        "propiedad": ubicacion,
+        "url": url_origen,
+        "precio_publicado_usd": precio_publicado_usd,
+        "precio_inicio_usd": precio_oferta_usd,
+        "condiciones_usuario": condiciones,
+        "guia_referencia": borrador_guia[:1200],
+    }
+
+    url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
+    headers = {"Content-Type": "application/json"}
+    if settings.OLLAMA_API_KEY.strip():
+        headers["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY.strip()}"
+
+    tool_hint = (
+        f"Usa `send_whatsapp_message` con `to_e164`: `{wa_e164}`."
+        if canal == "whatsapp"
+        else f"Usa `send_email_reply` con `to_email`: `{email_addr}` y solicita su número de WhatsApp en este primer correo."
+    )
+    payload = {
+        "model": settings.OLLAMA_MODEL,
+        "stream": False,
+        "messages": [
+            {"role": "system", "content": instrucciones},
+            {
+                "role": "user",
+                "content": (
+                    "El usuario aprobó iniciar negociación por esta propiedad. Redacta el primer mensaje "
+                    "natural en inglés (usando la guía como referencia, sin hacer oferta económica salvo que "
+                    f"se indique en condiciones_usuario). {tool_hint}\n"
+                    + json.dumps(contexto, ensure_ascii=False)
+                ),
+            },
+        ],
+        "tools": AGENT_TOOLS,
+    }
+
+    tool_results: list[dict[str, Any]] = []
+    assistant_content = ""
+    try:
+        async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 60.0)) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+        resp.raise_for_status()
+        msg_out = (resp.json().get("message") or {})
+        assistant_content = str(msg_out.get("content") or "").strip()
+        for tc in msg_out.get("tool_calls") or []:
+            fn = tc.get("function") or {}
+            fn_name = str(fn.get("name") or "")
+            raw_args = fn.get("arguments") or {}
+            if isinstance(raw_args, str):
+                try:
+                    raw_args = json.loads(raw_args)
+                except ValueError:
+                    raw_args = {}
+            parsed_args = raw_args if isinstance(raw_args, dict) else {}
+            if fn_name == "send_whatsapp_message":
+                parsed_args.setdefault("reply_to_inbound", True)
+            res = await ejecutar_herramienta_modelo(fn_name, parsed_args)
+            tool_results.append({"tool": fn_name, "result": res})
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("approved_outreach_model_error", extra={"error": str(exc), "propiedad": ubicacion})
+
+    if not tool_results:
+        texto_envio = assistant_content or borrador_guia
+        if canal == "whatsapp" and wa_e164:
+            res = await ejecutar_herramienta_modelo(
+                "send_whatsapp_message",
+                {"to_e164": wa_e164, "message": texto_envio, "property_label": ubicacion, "reply_to_inbound": True},
+            )
+            tool_results.append({"tool": "send_whatsapp_message", "result": res})
+        elif canal == "email" and email_addr:
+            if "whatsapp" not in texto_envio.lower():
+                texto_envio += "\n\nIf you prefer, feel free to share a WhatsApp number so we can coordinate more quickly."
+            res = await ejecutar_herramienta_modelo(
+                "send_email_reply",
+                {
+                    "to_email": email_addr,
+                    "subject": f"Question about {ubicacion}",
+                    "body": texto_envio,
+                    "property_label": ubicacion,
+                },
+            )
+            tool_results.append({"tool": "send_email_reply", "result": res})
+
+    ok_any = any(bool((t.get("result") or {}).get("ok")) for t in tool_results)
+    return {
+        "ok": ok_any,
+        "channel": canal,
+        "target": wa_e164 or email_addr,
+        "tools_executed": tool_results,
+    }
