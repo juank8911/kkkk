@@ -14,9 +14,12 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
+from sqlalchemy import text
+
 from app.api.routes import ingestion
 from app.core.config import settings
 from app.core.redis_client import redis_client
+from app.db.base import obtener_sessionmaker
 from app.frontend.markets import MercadoAtractivo, listar_mercados_ordenados
 from app.frontend.sweep_properties import (
     PropiedadesBarridoResponse,
@@ -142,17 +145,100 @@ class WhatsAppBorradorRequest(BaseModel):
     precio_usd: float = Field(default=65000.0, ge=0.0)
 
 
+def _normalizar_telefono_us_e164(raw: str | None) -> str:
+    digitos = re.sub(r"\D", "", raw or "")
+    if len(digitos) == 10:
+        return f"+1{digitos}"
+    if len(digitos) == 11 and digitos.startswith("1"):
+        return f"+{digitos}"
+    return f"+{digitos}" if digitos else ""
+
+
 @router.get("/panel/api/whatsapp/estado", summary="Estado e historial de WhatsApp Business")
 async def whatsapp_estado_panel() -> dict[str, object]:
-    """Devuelve estado seguro de WhatsApp Cloud API y últimos 50 mensajes sin exponer tokens."""
-    crudos = await redis_client.lrange(WA_MESSAGES_KEY, 0, 49)
+    """Devuelve estado seguro de WhatsApp Cloud API, contactos con teléfono e historial."""
+    crudos = await redis_client.lrange(WA_MESSAGES_KEY, 0, 99)
     mensajes: list[dict[str, object]] = []
+    enviados_por_prop: dict[str, str] = {}
+    enviados_por_tel: dict[str, str] = {}
+    conteo_por_tel: dict[str, int] = {}
+
     for item in crudos:
         texto = item.decode("utf-8") if isinstance(item, bytes) else str(item)
         try:
-            mensajes.append(json.loads(texto))
+            msg = json.loads(texto)
         except ValueError:
             continue
+        mensajes.append(msg)
+        tel_key = str(msg.get("to") or msg.get("from") or "").strip()
+        if tel_key:
+            conteo_por_tel[tel_key] = conteo_por_tel.get(tel_key, 0) + 1
+        if msg.get("direction") == "outbound":
+            st = str(msg.get("status") or "")
+            lbl = str(msg.get("property_label") or "").strip()
+            if lbl and lbl not in enviados_por_prop:
+                enviados_por_prop[lbl] = st
+            if tel_key and tel_key not in enviados_por_tel:
+                enviados_por_tel[tel_key] = st
+
+    contactos: list[dict[str, object]] = []
+    try:
+        async with obtener_sessionmaker()() as session:
+            res = await session.execute(
+                text(
+                    """
+                    SELECT
+                        p.id::text,
+                        p.ubicacion,
+                        p.precio_usd::float,
+                        p.datos_mercado->'seller_contact'->>'telefono' AS telefono,
+                        p.datos_mercado->'seller_contact'->>'nombre_agente' AS agente
+                    FROM propiedades p
+                    JOIN decisiones d ON d.propiedad_id = p.id
+                    WHERE d.veredicto = 'comprar'
+                      AND p.datos_mercado->'seller_contact'->>'telefono' IS NOT NULL
+                    ORDER BY d.created_at DESC, p.id ASC
+                    """
+                )
+            )
+            vistos_tel: set[str] = set()
+            for pid, ubicacion, precio, tel_raw, agente in res.fetchall():
+                tel_e164 = _normalizar_telefono_us_e164(tel_raw)
+                vistos_tel.add(tel_e164)
+                st_prop = enviados_por_prop.get(ubicacion) or enviados_por_tel.get(tel_e164)
+                contactos.append(
+                    {
+                        "propiedad_id": pid,
+                        "ubicacion": ubicacion,
+                        "precio_usd": precio,
+                        "telefono_raw": tel_raw,
+                        "telefono_e164": tel_e164,
+                        "agente": agente or "",
+                        "enviado": st_prop == "sent",
+                        "ultimo_estado": st_prop or "sin_enviar",
+                        "total_mensajes": conteo_por_tel.get(tel_e164, 0),
+                    }
+                )
+            for tel_extra, cnt in conteo_por_tel.items():
+                if tel_extra and tel_extra not in vistos_tel:
+                    st_extra = enviados_por_tel.get(tel_extra)
+                    contactos.insert(
+                        0,
+                        {
+                            "propiedad_id": "",
+                            "ubicacion": "Chat directo / Prueba",
+                            "precio_usd": 65000.0,
+                            "telefono_raw": tel_extra,
+                            "telefono_e164": tel_extra,
+                            "agente": tel_extra,
+                            "enviado": st_extra == "sent",
+                            "ultimo_estado": st_extra or "received",
+                            "total_mensajes": cnt,
+                        },
+                    )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("panel_wa_contactos_error", extra={"error": str(exc)})
+
     return {
         "configured": bool(
             settings.WHATSAPP_PHONE_NUMBER_ID.strip() and settings.WHATSAPP_ACCESS_TOKEN.strip()
@@ -161,6 +247,7 @@ async def whatsapp_estado_panel() -> dict[str, object]:
         "phone_number_id": settings.WHATSAPP_PHONE_NUMBER_ID,
         "waba_id": settings.WHATSAPP_BUSINESS_ACCOUNT_ID,
         "mode": settings.OPENCLAW_OUTREACH_MODE,
+        "contactos": contactos,
         "mensajes": mensajes,
     }
 
