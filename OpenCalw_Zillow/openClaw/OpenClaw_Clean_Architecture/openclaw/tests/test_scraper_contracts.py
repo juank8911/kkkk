@@ -31,7 +31,7 @@ from app.integrations import (
     TypedScrapeError,
 )
 from app.services.rate_limiter import SlidingWindowRateLimiter
-from app.services.scraper import extraer_con_reintentos
+from app.services.scraper1 import extraer_con_reintentos
 from tests.conftest import MutableClock
 
 CASSETTES_DIR = Path(__file__).parent / "cassettes" / "scraper"

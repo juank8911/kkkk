@@ -17,7 +17,7 @@ from app.orchestrator.nodes.telegram_alert import (
 )
 from app.services import telegram_workflow
 from app.services.normalizer import normalizar_propiedad_unica
-from app.services.telegram_workflow import (
+from app.services.telegram_workflow1 import (
     parsear_instrucciones_negociacion,
     procesar_interaccion_telegram,
 )

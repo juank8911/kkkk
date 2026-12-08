@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from app.core.config import settings
 from app.core.redis_client import redis_client
 from app.core.security import CABECERA_API_KEY, hash_api_key
-from app.services.telegram_workflow import procesar_interaccion_telegram
+from app.services.telegram_workflow1 import procesar_interaccion_telegram
 
 logger = logging.getLogger("OpenClaw.Comandos")
 

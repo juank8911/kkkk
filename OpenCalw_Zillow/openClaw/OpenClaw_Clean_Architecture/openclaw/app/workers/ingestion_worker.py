@@ -44,7 +44,7 @@ from app.services.ollama_listing_extractor import (
     extraer_viviendas_ollama,
 )
 from app.services.platforms import InvalidPlatformError, get_platform_spec
-from app.services.scraper import extraer_con_reintentos
+from app.services.scraper1 import extraer_con_reintentos
 from app.workers.state_machine import TransicionInvalida, aplicar_transicion
 
 logger = logging.getLogger("OpenClaw.Worker")

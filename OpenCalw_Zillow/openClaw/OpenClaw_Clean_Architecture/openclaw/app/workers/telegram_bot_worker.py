@@ -20,7 +20,7 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.core.redis_client import redis_client
 from app.services.negotiation_reporter import enviar_reporte_diario_si_corresponde
-from app.services.telegram_workflow import procesar_interaccion_telegram
+from app.services.telegram_workflow1 import procesar_interaccion_telegram
 
 logger = logging.getLogger("OpenClaw.TelegramBotWorker")
 

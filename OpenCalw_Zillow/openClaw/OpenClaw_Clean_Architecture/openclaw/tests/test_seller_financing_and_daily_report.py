@@ -18,7 +18,7 @@ from app.services.negotiation_reporter import (
     generar_reporte_negociaciones,
     resolver_zona_horaria,
 )
-from app.services.telegram_workflow import procesar_interaccion_telegram
+from app.services.telegram_workflow1 import procesar_interaccion_telegram
 
 
 class _SpyNotifier:

@@ -16,7 +16,7 @@ from app.services.offer_tracker import (
     OfertaResponse,
     rastrear_oferta_con_lock,
 )
-from app.services.scraper import build_default_scraper
+from app.services.scraper1 import build_default_scraper
 
 logger = logging.getLogger("OpenClaw.OfferTrackerWorker")
 
