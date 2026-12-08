@@ -21,8 +21,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from uuid import uuid4
+
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+
+from app.v2.firecrawl_batch_adapter import PropiedadNormalizadaV2
+from app.v2.firecrawl_batch_v2 import FirecrawlBatchV2Orchestrator
+from app.v2.firecrawl_webhook import router as firecrawl_webhook_router
 
 try:
     from app.core.wire_v2_pipeline import OpenClawV2Runtime, ensamblar_runtime_v2
@@ -76,6 +83,21 @@ def _resolver_repo_desde_env() -> Any:
         return AsyncPropertyRepository.from_url(db_url)
     logger.warning("DATABASE_URL no definida; iniciando con InMemoryPropertyRepository.")
     return InMemoryPropertyRepository()
+
+
+class SearchV2Request(BaseModel):
+    query: str = Field(..., min_length=2)
+    plataformas: list[str] | None = None
+    max_concurrency: int = Field(default=5, ge=1, le=20)
+    job_id: str | None = None
+
+
+class PipelineV2Request(BaseModel):
+    propiedad: PropiedadNormalizadaV2
+    crear_borrador_2fa: bool = True
+    chat_id: str | None = None
+    monto_oferta_usd: float | None = Field(default=None, gt=0)
+    destino: str = "escrow_title_company"
 
 
 def crear_app_v2(
@@ -167,6 +189,51 @@ def crear_app_v2(
         version="2.2.0",
         lifespan=lifespan,
     )
+    app.include_router(firecrawl_webhook_router)
+
+    @app.post("/v1/openclaw/search", tags=["Scraping"])
+    async def search_9_plataformas_v2(body: SearchV2Request, request: Request) -> dict[str, Any]:
+        """Despacha búsqueda en las 9 plataformas mediante Firecrawl v2 + circuito de salud."""
+        runtime: OpenClawV2Runtime = request.app.state.runtime
+        api_key = os.getenv("FIRECRAWL_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(status_code=503, detail="FIRECRAWL_API_KEY no configurada en el servidor.")
+        webhook_url = os.getenv(
+            "FIRECRAWL_WEBHOOK_URL",
+            "https://jeikeisolutions.com/accountari/v1/openclaw/webhooks/firecrawl",
+        ).strip()
+        job_id = body.job_id or f"v2-{uuid4().hex[:10]}"
+        orch = FirecrawlBatchV2Orchestrator(
+            api_key=api_key,
+            webhook_url=webhook_url,
+            health_manager=runtime.health_manager,
+        )
+        return await orch.despachar_barrido_9_plataformas(
+            job_id=job_id,
+            query=body.query,
+            plataformas=body.plataformas,
+            max_concurrency=body.max_concurrency,
+        )
+
+    @app.post("/v1/openclaw/pipeline", tags=["Pipeline"])
+    async def ejecutar_pipeline_v2(body: PipelineV2Request, request: Request) -> dict[str, Any]:
+        """Evalúa filtro cuantitativo (Cap Rate / DSCR) y genera borrador 2FA si es aprobada."""
+        runtime: OpenClawV2Runtime = request.app.state.runtime
+        evaluacion = await runtime.pipeline_bridge.procesar_propiedad(body.propiedad)
+        borrador_2fa: dict[str, Any] | None = None
+        if evaluacion.aprobada_para_grafo and body.crear_borrador_2fa:
+            chat_id = (body.chat_id or os.getenv("TG_CHAT_ID", "0")).strip()
+            monto = float(body.monto_oferta_usd or body.propiedad.precio_usd)
+            borrador_2fa = await runtime.execution_guard.solicitar_compra(
+                chat_id=chat_id,
+                propiedad_id=evaluacion.fingerprint,
+                monto_usd=monto,
+                destino=body.destino,
+            )
+        return {
+            "evaluacion": evaluacion.model_dump(),
+            "borrador_2fa": borrador_2fa,
+        }
 
     @app.get("/healthz", tags=["Sistema"])
     async def healthz(request: Request) -> dict[str, Any]:

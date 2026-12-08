@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY alembic.ini AGENTS.md ./
 COPY .agents ./.agents
+COPY skills ./skills
 COPY alembic ./alembic
 COPY app ./app
 
