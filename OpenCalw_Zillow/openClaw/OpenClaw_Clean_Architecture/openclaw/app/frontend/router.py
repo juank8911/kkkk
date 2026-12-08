@@ -156,6 +156,7 @@ async def listar_propiedades_barrido_panel(job_id: UUID) -> PropiedadesBarridoRe
 
 
 WA_MESSAGES_KEY = "openclaw:wa:messages"
+_BG_TASKS: set[asyncio.Task[object]] = set()
 _E164_RE = re.compile(r"^\+[1-9]\d{7,14}$")
 
 
@@ -412,8 +413,15 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
             ).strip()
             if not texto:
                 continue
+            msg_id = str(key.get("id") or f"evo-in-{uuid4().hex[:8]}")
+            try:
+                es_nuevo = await redis_client.set(f"openclaw:wa:seen:{msg_id}", "1", ex=300, nx=True)
+                if not es_nuevo:
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
             registro = {
-                "id": str(key.get("id") or f"evo-in-{uuid4().hex[:8]}"),
+                "id": msg_id,
                 "direction": "inbound",
                 "to": settings.OPENCLAW_CORP_PHONE_E164,
                 "from": sender_e164,
@@ -422,12 +430,13 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
                 "timestamp": datetime.now(UTC).isoformat(),
                 "mode": "live",
                 "status": "received",
-                "provider_message_id": str(key.get("id") or ""),
+                "provider_message_id": msg_id,
                 "error": None,
             }
             await redis_client.lpush(WA_MESSAGES_KEY, json.dumps(registro))
             await redis_client.ltrim(WA_MESSAGES_KEY, 0, 99)
-            asyncio.create_task(
+            logger.info("wa_inbound_saved", extra={"sender": sender_e164, "msg_id": msg_id})
+            task = asyncio.create_task(
                 procesar_mensaje_entrante_con_modelo(
                     channel="whatsapp",
                     sender=str(registro["from"]),
@@ -435,6 +444,8 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
                     property_label=str(registro["property_label"]),
                 )
             )
+            _BG_TASKS.add(task)
+            task.add_done_callback(_BG_TASKS.discard)
         return {"status": "ok"}
 
     # 2. Formato Meta Cloud API (respaldo)
