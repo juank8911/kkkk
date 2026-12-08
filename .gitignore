@@ -1,13 +1,33 @@
 # Entorno de trabajo y artefactos
 .work/
 .venv/
+venv/
 .env
+.env.*
+.env*
+**/.env
+**/.env.*
+**/.env*
+!.env.example
+!**/.env.example
 __pycache__/
 *.pyc
+*.pyo
 .pytest_cache/
+.mypy_cache/
 .ruff_cache/
 node_modules/
 *.bundle
+*.log
+*.sql
+*.rdb
+*.dump
+
+# Temporales y copias duplicadas de Drive/OneDrive
+.tmp.drivedownload/
+.tmp.*
+* (1)*
+* (2)*
 
 # Entregables generados grandes
 *.pptx
