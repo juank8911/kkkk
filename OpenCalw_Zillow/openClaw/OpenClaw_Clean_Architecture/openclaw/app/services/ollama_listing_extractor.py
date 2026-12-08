@@ -7,6 +7,7 @@ ni ubicación: si no están en el contenido, devuelve null.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -83,6 +84,8 @@ class OllamaListing(BaseModel):
     habitaciones: float | None = Field(default=None, ge=0)
     banos: float | None = Field(default=None, ge=0)
     superficie_sqft: float | None = Field(default=None, ge=0)
+    anio_construccion: int | None = Field(default=None, ge=1800, le=2030)
+    hoa_mensual_usd: float | None = Field(default=None, ge=0)
     renta_mensual_usd: float | None = Field(default=None, ge=0)
     descripcion: str | None = None
     contacto_vendedor: str | None = None
@@ -169,10 +172,16 @@ def _listing_markdown(
         f"Description: {item.descripcion or f'Anuncio extraído en {platform} para {direccion}'}",
         f"Extraction Source: Ollama {settings.OLLAMA_MODEL} ({platform})",
     ]
+    if item.superficie_sqft is not None:
+        lines.append(f"Square Feet: {item.superficie_sqft:,.0f} sqft")
+    if item.anio_construccion is not None:
+        lines.append(f"Year Built: {item.anio_construccion}")
+    if item.hoa_mensual_usd is not None:
+        lines.append(f"HOA: ${item.hoa_mensual_usd:,.2f}/mo")
     if item.contacto_vendedor:
         lines.append(f"Seller Contact: {item.contacto_vendedor}")
     if item.imagenes:
-        lines.extend(f"![listing image]({url})" for url in item.imagenes[:2])
+        lines.extend(f"![listing image]({url})" for url in item.imagenes[:5])
     return "\n".join(lines)
 
 
@@ -537,6 +546,122 @@ async def extraer_viviendas_ollama(
     finally:
         if propio:
             await http.aclose()
+
+
+_DETAIL_PHONE_RE = re.compile(r"(?:\+?1[\s.\-]?)?\(?([2-9]\d{2})\)?[\s.\-]?(\d{3})[\s.\-]?(\d{4})")
+_DETAIL_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_DETAIL_CONDITION_RE = re.compile(
+    r"(?i)\b(?:as[- ]is|renovated|remodeled|updated|turnkey|move[- ]in\s+ready|needs\s+(?:work|tlc|repairs)|"
+    r"fixer|new\s+roof|new\s+hvac|investor\s+special|tenant\s+occupied|vacant|section\s*8|seller\s+financ\w*)\b"
+)
+
+
+def _extraer_detalle_desde_ficha(item: OllamaListing, detail_md: str) -> OllamaListing:
+    """Enriquece una propiedad usando el markdown completo de su página individual."""
+    from app.services.enrichment import (
+        extraer_anio_construccion,
+        extraer_hoa_mensual_usd,
+        extraer_superficie_sqft,
+    )
+
+    if not detail_md.strip():
+        return item
+
+    sqft = item.superficie_sqft or extraer_superficie_sqft(detail_md)
+    anio = item.anio_construccion or extraer_anio_construccion(detail_md)
+    hoa = item.hoa_mensual_usd if item.hoa_mensual_usd is not None else extraer_hoa_mensual_usd(detail_md)
+    m_beds = _CARD_BEDS_RE.search(detail_md)
+    m_baths = _CARD_BATHS_RE.search(detail_md)
+    beds = item.habitaciones if item.habitaciones is not None else (float(m_beds.group(1)) if m_beds else None)
+    baths = item.banos if item.banos is not None else (float(m_baths.group(1)) if m_baths else None)
+
+    # Fotos propias de la publicación individual (hasta 5)
+    fotos: list[str] = []
+    for img in _CARD_IMAGE_RE.findall(detail_md):
+        low = img.lower()
+        if any(tok in low for tok in _IGNORED_IMG_TOKENS) or "avatar" in low or "agent" in low:
+            continue
+        if img not in fotos:
+            fotos.append(img)
+        if len(fotos) >= 5:
+            break
+    if not fotos:
+        fotos = list(item.imagenes)
+
+    # Descripción completa + estado/condición
+    parrafos = [
+        " ".join(line.strip().split())
+        for line in detail_md.splitlines()
+        if len(line.strip()) >= 60 and not line.strip().startswith(("![", "[", "http", "#", "|", "* "))
+    ]
+    condiciones = sorted({m.group(0).lower() for m in _DETAIL_CONDITION_RE.finditer(detail_md)})
+    desc_base = " ".join(parrafos[:3])[:520] if parrafos else (item.descripcion or "")
+    if condiciones and desc_base:
+        desc_final = f"{desc_base} | Estado/Notas: {', '.join(condiciones[:6])}"
+    elif condiciones:
+        desc_final = f"{item.descripcion or ''} | Estado/Notas: {', '.join(condiciones[:6])}".strip(" |")
+    else:
+        desc_final = desc_base or item.descripcion
+
+    # Contacto: teléfono, correo y agente desde la ficha individual
+    partes_contacto: list[str] = []
+    m_seller = _CARD_SELLER_RE.search(detail_md)
+    if m_seller:
+        cand = " ".join(m_seller.group(0).split()).strip(" -|*")
+        if len(cand) >= 5 and "contact agent" not in cand.lower():
+            partes_contacto.append(cand[:80])
+    m_phone = _DETAIL_PHONE_RE.search(detail_md)
+    if m_phone:
+        partes_contacto.append(f"+1{m_phone.group(1)}{m_phone.group(2)}{m_phone.group(3)}")
+    m_mail = _DETAIL_EMAIL_RE.search(detail_md)
+    if m_mail:
+        partes_contacto.append(m_mail.group(0))
+    contacto = " · ".join(dict.fromkeys(p for p in partes_contacto if p))[:160] or item.contacto_vendedor
+
+    return item.model_copy(
+        update={
+            "superficie_sqft": sqft,
+            "anio_construccion": anio,
+            "hoa_mensual_usd": hoa,
+            "habitaciones": beds,
+            "banos": baths,
+            "imagenes": fotos,
+            "descripcion": desc_final[:650] if desc_final else item.descripcion,
+            "contacto_vendedor": contacto,
+        }
+    )
+
+
+async def enriquecer_detalle_propiedades_individuales(
+    extraction: OllamaExtraction,
+    *,
+    platform: str,
+    scraper: Any,
+    max_items: int = 8,
+) -> OllamaExtraction:
+    """Abre la URL individual de cada propiedad para extraer descripción, tamaño, estado, fotos y contacto."""
+    if not extraction.viviendas_en_venta or not hasattr(scraper, "scrape_url"):
+        return extraction
+
+    sem = asyncio.Semaphore(3)
+
+    async def _procesar_una(idx: int, item: OllamaListing) -> OllamaListing:
+        if idx >= max_items or not item.url or not item.url.startswith(("https://", "http://")):
+            return item
+        async with sem:
+            try:
+                res = await scraper.scrape_url(item.url, platform)
+                md = str(getattr(res, "markdown", "") or "")
+                if md.strip():
+                    return _extraer_detalle_desde_ficha(item, md)
+            except Exception as exc:  # noqa: BLE001 - degradación limpia
+                logger.debug("detail_scrape_skipped", extra={"url": item.url, "error": str(exc)})
+        return item
+
+    actualizadas = await asyncio.gather(
+        *(_procesar_una(idx, item) for idx, item in enumerate(extraction.viviendas_en_venta))
+    )
+    return extraction.model_copy(update={"viviendas_en_venta": list(actualizadas)})
 
 
 def extraction_to_markdown(

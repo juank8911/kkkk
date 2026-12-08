@@ -38,6 +38,7 @@ from app.services import idempotency
 from app.services.domain_semaphore import semaforos
 from app.services.ingestion_pipeline import procesar_lote_extraccion_con_uow
 from app.services.ollama_listing_extractor import (
+    enriquecer_detalle_propiedades_individuales,
     enriquecer_ubicacion_extraccion,
     extraction_to_markdown,
     extraer_viviendas_determinista,
@@ -165,6 +166,12 @@ async def _persistir_resultado(
             )
 
     if extraction is not None and extraction.viviendas_en_venta:
+        scraper = build_default_scraper()
+        extraction = await enriquecer_detalle_propiedades_individuales(
+            extraction,
+            platform=plataforma_nombre,
+            scraper=scraper,
+        )
         extraction = await enriquecer_ubicacion_extraccion(extraction, query=query)
         markdown_para_pipeline = extraction_to_markdown(
             extraction,
