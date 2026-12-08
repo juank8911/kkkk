@@ -362,22 +362,45 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
     """Registra mensajes entrantes en Redis y despierta al modelo/agente para responder."""
     payload = await request.json()
 
-    # 1. Formato Evolution API (solo messages.upsert)
+    # 1. Formato Evolution API (solo messages.upsert + aprendizaje de mapeo @lid)
     evento = str(payload.get("event") or "").lower()
+    data_ev = payload.get("data")
+    items = data_ev if isinstance(data_ev, list) else ([data_ev] if isinstance(data_ev, dict) else [])
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        key_map = item.get("key") if isinstance(item.get("key"), dict) else item
+        rjid = str(key_map.get("remoteJid") or "")
+        ralt = str(key_map.get("remoteJidAlt") or key_map.get("senderPn") or "")
+        if rjid.endswith("@lid") and "@" in ralt:
+            alt_num = ralt.split("@", 1)[0].strip()
+            if alt_num.isdigit() and len(alt_num) >= 8:
+                await redis_client.hset("openclaw:wa:lid_map", rjid, f"+{alt_num}")
+
     if evento in ("messages.upsert", "messages_upsert"):
-        data_ev = payload.get("data")
-        items = data_ev if isinstance(data_ev, list) else ([data_ev] if isinstance(data_ev, dict) else [])
         for item in items:
             if not isinstance(item, dict):
                 continue
             key = item.get("key") or {}
             if key.get("fromMe"):
                 continue
-            jid = str(key.get("remoteJidAlt") or key.get("senderPn") or key.get("remoteJid") or "")
-            if not jid or "@g.us" in jid or "status@broadcast" in jid:
+            raw_jid = str(key.get("remoteJid") or "")
+            alt_jid = str(key.get("remoteJidAlt") or key.get("senderPn") or "")
+            if "@g.us" in raw_jid or "status@broadcast" in raw_jid:
                 continue
-            numero = jid.split("@", 1)[0].strip()
-            if not numero.isdigit() or len(numero) < 8:
+
+            sender_e164 = ""
+            if "@" in alt_jid and alt_jid.split("@", 1)[0].strip().isdigit():
+                sender_e164 = f"+{alt_jid.split('@', 1)[0].strip()}"
+            elif raw_jid.endswith("@lid"):
+                mapped = await redis_client.hget("openclaw:wa:lid_map", raw_jid)
+                if mapped:
+                    sender_e164 = mapped.decode("utf-8") if isinstance(mapped, bytes) else str(mapped)
+            if not sender_e164 and "@" in raw_jid:
+                numero = raw_jid.split("@", 1)[0].strip()
+                if numero.isdigit() and len(numero) >= 8:
+                    sender_e164 = f"+{numero}"
+            if not sender_e164:
                 continue
             msg_obj = item.get("message") or {}
             texto = (
@@ -393,7 +416,7 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
                 "id": str(key.get("id") or f"evo-in-{uuid4().hex[:8]}"),
                 "direction": "inbound",
                 "to": settings.OPENCLAW_CORP_PHONE_E164,
-                "from": f"+{numero}",
+                "from": sender_e164,
                 "property_label": "",
                 "message": texto,
                 "timestamp": datetime.now(UTC).isoformat(),
