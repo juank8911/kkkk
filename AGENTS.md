@@ -1,4 +1,4 @@
-visa # Instrucciones operativas para Agentes y Modelos (JeiKeiSolutions / OpenClaw)
+# Instrucciones operativas para Agentes y Modelos (JeiKeiSolutions / OpenClaw)
 
 Estas instrucciones definen el comportamiento que deben seguir los **modelos y agentes** al gestionar propiedades, contactos y negociaciones inmobiliarias (no son lógica fija de código; son directrices de criterio y comunicación).
 
