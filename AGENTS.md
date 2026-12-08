@@ -20,6 +20,7 @@ Estas instrucciones definen el comportamiento que deben seguir los **modelos y a
   - **Etapa 3 (Section 8 + Seller Financing):** explorar aceptación de Housing Choice Voucher y financiamiento del vendedor.
   - **Etapa 4 (Oferta — solo con aprobación):** referencia de inicial del `15%` con tope de `USD 20.000`, reducción compensada con bono post-liquidación, plazo `15–20` años con prepago a capital sin penalidad.
 - **No envíes plantillas robóticas:** adapta siempre el tono, el idioma y las preguntas según lo que haya respondido el vendedor, la información ya confirmada y el canal (más breve y conversacional en WhatsApp; más detallado en correo).
+- **Humanizer obligatorio (WhatsApp, correos y futuras llamadas):** sigue los principios de [.agents/skills/humanizer/SKILL.md](.agents/skills/humanizer/SKILL.md) para sonar como una persona real: elimina tono corporativo rígido, frases vacías, repeticiones y transiciones mecánicas; conserva los hechos reales y adapta ritmo y longitud al canal (WhatsApp en 1–3 líneas naturales, correos claros sin relleno y llamadas directas y empáticas).
 
 ## 3. Psicología de ventas, persuasión y mejora continua
 

@@ -138,6 +138,15 @@ def cargar_instrucciones_agente() -> str:
             except OSError:
                 pass
 
+    for root in raices:
+        humanizer_path = root / ".agents" / "skills" / "humanizer" / "SKILL.md"
+        if humanizer_path.is_file():
+            try:
+                partes.append(humanizer_path.read_text(encoding="utf-8")[:1500])
+                break
+            except OSError:
+                pass
+
     return "\n\n---\n\n".join(partes) if partes else _DEFAULT_AGENT_INSTRUCTIONS
 
 
