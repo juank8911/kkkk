@@ -362,9 +362,9 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
     """Registra mensajes entrantes en Redis y despierta al modelo/agente para responder."""
     payload = await request.json()
 
-    # 1. Formato Evolution API (messages.upsert)
+    # 1. Formato Evolution API (solo messages.upsert)
     evento = str(payload.get("event") or "").lower()
-    if evento in ("messages.upsert", "messages_upsert") or "data" in payload:
+    if evento in ("messages.upsert", "messages_upsert"):
         data_ev = payload.get("data")
         items = data_ev if isinstance(data_ev, list) else ([data_ev] if isinstance(data_ev, dict) else [])
         for item in items:
@@ -373,11 +373,11 @@ async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
             key = item.get("key") or {}
             if key.get("fromMe"):
                 continue
-            jid = str(key.get("remoteJid") or "")
+            jid = str(key.get("remoteJidAlt") or key.get("senderPn") or key.get("remoteJid") or "")
             if not jid or "@g.us" in jid or "status@broadcast" in jid:
                 continue
             numero = jid.split("@", 1)[0].strip()
-            if not numero.isdigit():
+            if not numero.isdigit() or len(numero) < 8:
                 continue
             msg_obj = item.get("message") or {}
             texto = (

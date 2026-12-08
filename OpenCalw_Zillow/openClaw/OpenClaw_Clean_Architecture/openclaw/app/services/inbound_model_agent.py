@@ -325,7 +325,29 @@ async def procesar_mensaje_entrante_con_modelo(
             res = await ejecutar_herramienta_modelo(fn_name, parsed_args)
             tool_results.append({"tool": fn_name, "result": res})
 
-        # Respaldo: si el modelo respondió en texto plano sin emitir tool_calls en WhatsApp,
+        # Respaldo 1: si el modelo no devolvió tool_calls ni texto con `tools`, pedimos respuesta directa sin `tools`
+        if not tool_results and not assistant_content and channel == "whatsapp":
+            plain_payload = {
+                "model": settings.OLLAMA_MODEL,
+                "stream": False,
+                "messages": [
+                    {"role": "system", "content": instrucciones},
+                    {
+                        "role": "user",
+                        "content": (
+                            f"El contacto ({sender}) escribió por WhatsApp: {message!r}\n"
+                            "Redacta únicamente el mensaje de respuesta natural y breve para enviarle por WhatsApp, "
+                            "siguiendo tus instrucciones (en el mismo idioma que escribió el contacto)."
+                        ),
+                    },
+                ],
+            }
+            async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 60.0)) as client:
+                r2 = await client.post(url, headers=headers, json=plain_payload)
+            if r2.status_code < 400:
+                assistant_content = str(((r2.json().get("message") or {}).get("content")) or "").strip()
+
+        # Respaldo 2: si el modelo respondió en texto plano sin emitir tool_calls en WhatsApp,
         # enviamos esa respuesta generada por el modelo al contacto por WhatsApp.
         if not tool_results and channel == "whatsapp" and assistant_content and _E164_RE.match(sender.strip()):
             res = await ejecutar_herramienta_modelo(
