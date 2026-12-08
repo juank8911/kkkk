@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import pytest
 
-from check_v2_readiness import (
+from app.v2.check_v2_readiness import (
     REQUIRED_ENV_VARS,
     ejecutar_auditoria,
     verificar_gitignore_env,

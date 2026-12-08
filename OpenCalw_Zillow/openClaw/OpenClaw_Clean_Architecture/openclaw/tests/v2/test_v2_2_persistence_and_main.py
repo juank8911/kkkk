@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from main_v2 import crear_app_v2
-from property_repository import AsyncPropertyRepository
+from app.v2.main_v2 import crear_app_v2
+from app.v2.property_repository import AsyncPropertyRepository
 
 
 class FakeRedisMainV2:

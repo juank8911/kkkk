@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from platform_metrics import (
+from app.v2.platform_metrics import (
     CATALOGO_9_PLATAFORMAS,
     PlatformMetricsCollector,
     crear_router_platform_metrics,

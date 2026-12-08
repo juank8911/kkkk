@@ -151,7 +151,7 @@ async def verificar_ensamblaje_runtime_v2() -> CheckResult:
         try:
             from app.core.wire_v2_pipeline import ensamblar_runtime_v2
         except ImportError:
-            from wire_v2_pipeline import ensamblar_runtime_v2  # type: ignore[no-redef]
+            from app.v2.wire_v2_pipeline import ensamblar_runtime_v2  # type: ignore[no-redef]
 
         async def _noop_graph(estado: dict[str, Any]) -> dict[str, Any]:
             return {"veredicto": "descartar"}

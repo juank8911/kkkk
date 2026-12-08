@@ -21,9 +21,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dlq_replayer import RESULTS_DLQ_STREAM, RESULTS_STREAM
-from execution_sandbox import procesar_comando_telegram
-from wire_v2_pipeline import ensamblar_runtime_v2
+from app.v2.dlq_replayer import RESULTS_DLQ_STREAM, RESULTS_STREAM
+from app.v2.execution_sandbox import procesar_comando_telegram
+from app.v2.wire_v2_pipeline import ensamblar_runtime_v2
 
 
 class FakeRedisFullV2:

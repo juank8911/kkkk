@@ -14,7 +14,7 @@ try:
         normalizar_payload_firecrawl,
     )
 except ImportError:
-    from results_stream_worker import (  # type: ignore[no-redef]
+    from app.v2.results_stream_worker import (  # type: ignore[no-redef]
         PropiedadNormalizadaV2,
         RESULTS_DLQ_STREAM,
         RESULTS_STREAM,

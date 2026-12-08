@@ -7,7 +7,7 @@ import httpx
 import pytest
 from pydantic import BaseModel
 
-from hud_fmr_cache import (
+from app.v2.hud_fmr_cache import (
     HudFmrOracle,
     detectar_dormitorios,
     extraer_zip_code,

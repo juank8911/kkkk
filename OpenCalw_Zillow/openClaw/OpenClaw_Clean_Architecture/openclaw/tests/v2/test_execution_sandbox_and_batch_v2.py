@@ -9,8 +9,8 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from execution_sandbox import TelegramExecutionGuard, procesar_comando_telegram
-from firecrawl_batch_v2 import (
+from app.v2.execution_sandbox import TelegramExecutionGuard, procesar_comando_telegram
+from app.v2.firecrawl_batch_v2 import (
     CATALOGO_9_PLATAFORMAS,
     FirecrawlBatchV2Orchestrator,
     construir_urls_9_plataformas,

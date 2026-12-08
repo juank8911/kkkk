@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import pytest
 
-from platform_scrape_resilience import PLATAFORMAS_CATALOGO, ResilientPlatformScraper
+from app.v2.platform_scrape_resilience import PLATAFORMAS_CATALOGO, ResilientPlatformScraper
 
 
 class _FakeHealthManager:

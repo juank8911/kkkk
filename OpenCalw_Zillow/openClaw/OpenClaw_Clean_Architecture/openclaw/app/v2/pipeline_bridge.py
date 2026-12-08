@@ -44,7 +44,7 @@ except ImportError:  # pragma: no cover - fallback en ejecución aislada
 try:
     from app.workers.results_stream_worker import PropiedadNormalizadaV2
 except ImportError:  # pragma: no cover
-    from results_stream_worker import PropiedadNormalizadaV2  # type: ignore[no-redef]
+    from app.v2.results_stream_worker import PropiedadNormalizadaV2  # type: ignore[no-redef]
 
 logger = logging.getLogger("OpenClaw.PipelineBridge")
 

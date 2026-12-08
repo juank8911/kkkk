@@ -32,9 +32,9 @@ try:
         InMemoryPropertyRepository,
     )
 except ImportError:  # pragma: no cover - soporte para ejecución directa en raíz de openclaw/
-    from wire_v2_pipeline import OpenClawV2Runtime, ensamblar_runtime_v2  # type: ignore[no-redef]
-    from execution_sandbox import procesar_comando_telegram  # type: ignore[no-redef]
-    from property_repository import (  # type: ignore[no-redef]
+    from app.v2.wire_v2_pipeline import OpenClawV2Runtime, ensamblar_runtime_v2  # type: ignore[no-redef]
+    from app.v2.execution_sandbox import procesar_comando_telegram  # type: ignore[no-redef]
+    from app.v2.property_repository import (  # type: ignore[no-redef]
         AsyncPropertyRepository,
         InMemoryPropertyRepository,
     )

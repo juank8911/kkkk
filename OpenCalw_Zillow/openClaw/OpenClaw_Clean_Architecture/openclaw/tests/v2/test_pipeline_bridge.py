@@ -9,7 +9,7 @@ import pytest
 try:
     from app.workers.results_stream_worker import PropiedadNormalizadaV2
 except ImportError:
-    from results_stream_worker import PropiedadNormalizadaV2  # type: ignore[no-redef]
+    from app.v2.results_stream_worker import PropiedadNormalizadaV2  # type: ignore[no-redef]
 
 try:
     from app.orchestrator.pipeline_bridge import (
@@ -19,7 +19,7 @@ try:
         generar_fingerprint_propiedad,
     )
 except ImportError:
-    from pipeline_bridge import (  # type: ignore[no-redef]
+    from app.v2.pipeline_bridge import (  # type: ignore[no-redef]
         AsyncTelegramNotifier,
         FIRECRAWL_PROPERTY_JSON_SCHEMA,
         OpenClawPipelineBridge,

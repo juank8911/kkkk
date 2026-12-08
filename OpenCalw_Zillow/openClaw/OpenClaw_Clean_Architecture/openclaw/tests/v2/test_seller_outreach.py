@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import pytest
 
-from seller_outreach import (
+from app.services.outreach import (
     CorporateIdentityConfig,
     PropertyOutreachBrief,
     SellerContact,

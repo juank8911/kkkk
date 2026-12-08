@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dlq_replayer import (
+from app.v2.dlq_replayer import (
     DLQReplayer,
     RESULTS_DLQ_STREAM,
     RESULTS_STREAM,

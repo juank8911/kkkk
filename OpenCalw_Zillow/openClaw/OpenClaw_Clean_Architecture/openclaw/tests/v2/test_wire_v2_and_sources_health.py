@@ -7,12 +7,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from sources_health_router import (
+from app.v2.sources_health_router import (
     CATALOGO_9_PLATAFORMAS_ORDEN,
     consultar_salud_9_plataformas,
     crear_router_sources_health,
 )
-from wire_v2_pipeline import ensamblar_runtime_v2
+from app.v2.wire_v2_pipeline import ensamblar_runtime_v2
 
 
 class FakeRedisRuntime:

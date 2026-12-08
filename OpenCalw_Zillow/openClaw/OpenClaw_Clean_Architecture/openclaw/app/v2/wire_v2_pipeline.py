@@ -36,18 +36,18 @@ try:
     from app.api.routes.execution_sandbox import TelegramExecutionGuard
     from app.api.routes.sources_health_router import crear_router_sources_health
 except ImportError:  # pragma: no cover - soporte para ejecución directa en raíz de openclaw/
-    from firecrawl_batch_v2 import FirecrawlBatchV2Orchestrator  # type: ignore[no-redef]
-    from hud_fmr_cache import HudFmrOracle  # type: ignore[no-redef]
-    from platform_metrics import (  # type: ignore[no-redef]
+    from app.v2.firecrawl_batch_v2 import FirecrawlBatchV2Orchestrator  # type: ignore[no-redef]
+    from app.v2.hud_fmr_cache import HudFmrOracle  # type: ignore[no-redef]
+    from app.v2.platform_metrics import (  # type: ignore[no-redef]
         CATALOGO_9_PLATAFORMAS,
         PlatformMetricsCollector,
         crear_router_platform_metrics,
     )
-    from results_stream_worker import PropiedadNormalizadaV2, ResultsStreamConsumer  # type: ignore[no-redef]
-    from dlq_replayer import DLQReplayer, crear_router_dlq_replayer  # type: ignore[no-redef]
-    from pipeline_bridge import AsyncTelegramNotifier, OpenClawPipelineBridge  # type: ignore[no-redef]
-    from execution_sandbox import TelegramExecutionGuard  # type: ignore[no-redef]
-    from sources_health_router import crear_router_sources_health  # type: ignore[no-redef]
+    from app.v2.results_stream_worker import PropiedadNormalizadaV2, ResultsStreamConsumer  # type: ignore[no-redef]
+    from app.v2.dlq_replayer import DLQReplayer, crear_router_dlq_replayer  # type: ignore[no-redef]
+    from app.v2.pipeline_bridge import AsyncTelegramNotifier, OpenClawPipelineBridge  # type: ignore[no-redef]
+    from app.v2.execution_sandbox import TelegramExecutionGuard  # type: ignore[no-redef]
+    from app.v2.sources_health_router import crear_router_sources_health  # type: ignore[no-redef]
 
 logger = logging.getLogger("OpenClaw.WireV2")
 

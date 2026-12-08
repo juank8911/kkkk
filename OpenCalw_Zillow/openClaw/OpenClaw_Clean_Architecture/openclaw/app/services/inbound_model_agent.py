@@ -195,7 +195,7 @@ async def _tool_send_whatsapp_message(args: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _tool_send_email_reply(args: dict[str, Any]) -> dict[str, Any]:
-    from seller_outreach import enviar_correo_smtp
+    from app.services.outreach import enviar_correo_smtp
 
     to_email = str(args.get("to_email") or "").strip()
     subject = str(args.get("subject") or "").strip()
