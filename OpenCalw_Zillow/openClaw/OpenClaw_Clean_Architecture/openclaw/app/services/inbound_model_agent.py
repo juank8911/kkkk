@@ -254,112 +254,105 @@ async def procesar_mensaje_entrante_con_modelo(
     subject: str = "",
     property_label: str = "",
 ) -> dict[str, Any]:
-    """Al recibir un mensaje entrante, invoca al modelo con sus instrucciones y herramientas."""
-    instrucciones = cargar_instrucciones_agente()
-    historial = await _cargar_historial_whatsapp(sender) if channel == "whatsapp" else []
-    contexto_usuario = {
-        "evento": "inbound_message",
-        "canal": channel,
-        "remitente": sender,
-        "asunto": subject,
-        "propiedad": property_label,
-        "mensaje_entrante": message,
-        "historial_reciente": [
-            {"dir": m.get("direction"), "msg": m.get("message"), "ts": m.get("timestamp")}
-            for m in historial[-6:]
-        ],
-    }
+    """Al recibir un mensaje entrante, invoca al modelo con el historial real de la charla."""
+    instrucciones_base = cargar_instrucciones_agente()
+    historial = await _cargar_historial_whatsapp(sender, limit=10) if channel == "whatsapp" else []
 
     url = f"{settings.OLLAMA_BASE_URL.rstrip('/')}/api/chat"
     headers = {"Content-Type": "application/json"}
     if settings.OLLAMA_API_KEY.strip():
         headers["Authorization"] = f"Bearer {settings.OLLAMA_API_KEY.strip()}"
 
-    payload = {
-        "model": settings.OLLAMA_MODEL,
-        "stream": False,
-        "messages": [
-            {"role": "system", "content": instrucciones},
-            {
-                "role": "user",
-                "content": (
-                    "Llegó un mensaje entrante. Decide qué herramienta(s) ejecutar según tus instrucciones:\n"
-                    + json.dumps(contexto_usuario, ensure_ascii=False)
-                ),
-            },
-        ],
-        "tools": AGENT_TOOLS,
-    }
-
     tool_results: list[dict[str, Any]] = []
     assistant_content = ""
     status_run = "completed"
     error_detail = ""
 
-    payload["messages"][1]["content"] = (
-        "Llegó un mensaje entrante. Interpreta lo que escribió el contacto y responde de forma natural "
-        "siguiendo tus instrucciones. Si el canal es whatsapp, llama a `send_whatsapp_message` con "
-        f"`to_e164`: `{sender}` y tu respuesta. Contexto:\n"
-        + json.dumps(contexto_usuario, ensure_ascii=False)
-    )
-
     try:
-        async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 90.0)) as client:
-            resp = await client.post(url, headers=headers, json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-        msg_out = data.get("message") or {}
-        assistant_content = str(msg_out.get("content") or "").strip()
-        for tc in msg_out.get("tool_calls") or []:
-            fn = tc.get("function") or {}
-            fn_name = str(fn.get("name") or "")
-            raw_args = fn.get("arguments") or {}
-            if isinstance(raw_args, str):
-                try:
-                    raw_args = json.loads(raw_args)
-                except ValueError:
-                    raw_args = {}
-            parsed_args = raw_args if isinstance(raw_args, dict) else {}
-            if fn_name == "send_whatsapp_message" and channel == "whatsapp":
-                parsed_args.setdefault("reply_to_inbound", True)
-            res = await ejecutar_herramienta_modelo(fn_name, parsed_args)
-            tool_results.append({"tool": fn_name, "result": res})
+        if channel == "whatsapp":
+            system_chat = (
+                "Eres un asesor humano de JeiKeiSolutions chateando por WhatsApp.\n"
+                "REGLAS ESTRICTAS DE CONVERSACIÓN:\n"
+                "1. Mantén una charla natural, cálida y humana, NUNCA un interrogatorio ni una plantilla robótica.\n"
+                "2. Responde directamente a lo que la persona acaba de decir (si saluda, saluda; si se presenta, respóndele acorde; si pregunta algo, contéstale primero).\n"
+                "3. Máximo 1 a 3 líneas cortas por mensaje y como mucho UNA pregunta suave (o ninguna si no hace falta).\n"
+                "4. Lee todo el historial previo y NUNCA repitas preguntas o saludos que ya enviaste.\n"
+                "5. Usa el mismo idioma del contacto. Aplica empatía para bajar la guardia antes de hablar de términos.\n"
+                "6. Nunca inventes cifras ni envíes ofertas económicas vinculantes.\n\n"
+                f"Contexto de negocio:\n{instrucciones_base[:1800]}"
+            )
+            chat_messages: list[dict[str, str]] = [{"role": "system", "content": system_chat}]
+            for h in historial:
+                txt = str(h.get("message") or "").strip()
+                if not txt:
+                    continue
+                role = "user" if h.get("direction") == "inbound" else "assistant"
+                chat_messages.append({"role": role, "content": txt})
+            if not chat_messages or chat_messages[-1].get("role") != "user" or chat_messages[-1].get("content") != message.strip():
+                chat_messages.append({"role": "user", "content": message.strip()})
 
-        # Respaldo 1: si el modelo no devolvió tool_calls ni texto con `tools`, pedimos respuesta directa sin `tools`
-        if not tool_results and not assistant_content and channel == "whatsapp":
-            plain_payload = {
+            chat_payload = {
+                "model": settings.OLLAMA_MODEL,
+                "stream": False,
+                "messages": chat_messages,
+            }
+            async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 60.0)) as client:
+                resp = await client.post(url, headers=headers, json=chat_payload)
+            resp.raise_for_status()
+            assistant_content = str(((resp.json().get("message") or {}).get("content")) or "").strip()
+            if assistant_content and _E164_RE.match(sender.strip()):
+                res = await ejecutar_herramienta_modelo(
+                    "send_whatsapp_message",
+                    {
+                        "to_e164": sender.strip(),
+                        "message": assistant_content,
+                        "property_label": property_label,
+                        "reply_to_inbound": True,
+                    },
+                )
+                tool_results.append({"tool": "send_whatsapp_message", "result": res})
+        else:
+            contexto_usuario = {
+                "evento": "inbound_message",
+                "canal": channel,
+                "remitente": sender,
+                "asunto": subject,
+                "propiedad": property_label,
+                "mensaje_entrante": message,
+            }
+            payload = {
                 "model": settings.OLLAMA_MODEL,
                 "stream": False,
                 "messages": [
-                    {"role": "system", "content": instrucciones},
+                    {"role": "system", "content": instrucciones_base},
                     {
                         "role": "user",
                         "content": (
-                            f"El contacto ({sender}) escribió por WhatsApp: {message!r}\n"
-                            "Redacta únicamente el mensaje de respuesta natural y breve para enviarle por WhatsApp, "
-                            "siguiendo tus instrucciones (en el mismo idioma que escribió el contacto)."
+                            "Llegó un mensaje entrante por correo. Si incluye número de WhatsApp, usa "
+                            "`register_whatsapp_contact` y `send_whatsapp_message`. Si no, responde de forma natural "
+                            "solicitando WhatsApp.\n" + json.dumps(contexto_usuario, ensure_ascii=False)
                         ),
                     },
                 ],
+                "tools": AGENT_TOOLS,
             }
-            async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 60.0)) as client:
-                r2 = await client.post(url, headers=headers, json=plain_payload)
-            if r2.status_code < 400:
-                assistant_content = str(((r2.json().get("message") or {}).get("content")) or "").strip()
-
-        # Respaldo 2: si el modelo respondió en texto plano sin emitir tool_calls en WhatsApp,
-        # enviamos esa respuesta generada por el modelo al contacto por WhatsApp.
-        if not tool_results and channel == "whatsapp" and assistant_content and _E164_RE.match(sender.strip()):
-            res = await ejecutar_herramienta_modelo(
-                "send_whatsapp_message",
-                {
-                    "to_e164": sender.strip(),
-                    "message": assistant_content,
-                    "property_label": property_label,
-                    "reply_to_inbound": True,
-                },
-            )
-            tool_results.append({"tool": "send_whatsapp_message", "result": res})
+            async with httpx.AsyncClient(timeout=min(float(settings.OLLAMA_TIMEOUT_SEGUNDOS), 90.0)) as client:
+                resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            msg_out = (resp.json().get("message") or {})
+            assistant_content = str(msg_out.get("content") or "").strip()
+            for tc in msg_out.get("tool_calls") or []:
+                fn = tc.get("function") or {}
+                fn_name = str(fn.get("name") or "")
+                raw_args = fn.get("arguments") or {}
+                if isinstance(raw_args, str):
+                    try:
+                        raw_args = json.loads(raw_args)
+                    except ValueError:
+                        raw_args = {}
+                parsed_args = raw_args if isinstance(raw_args, dict) else {}
+                res = await ejecutar_herramienta_modelo(fn_name, parsed_args)
+                tool_results.append({"tool": fn_name, "result": res})
     except Exception as exc:  # noqa: BLE001
         status_run = "model_error"
         error_detail = str(exc)
