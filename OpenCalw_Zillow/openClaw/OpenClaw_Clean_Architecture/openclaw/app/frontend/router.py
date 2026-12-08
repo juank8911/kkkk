@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -524,3 +524,16 @@ async def listar_telnyx_sms() -> dict[str, object]:
         except ValueError:
             continue
     return {"mensajes": mensajes}
+
+
+@router.websocket("/v1/openclaw/ws/scraping-feed")
+async def websocket_scraping_feed(websocket: WebSocket) -> None:
+    """Stream ligero de telemetría en vivo para el botón 'Conectar WS' del panel."""
+    await websocket.accept()
+    try:
+        await websocket.send_text("Telemetría OpenClaw conectada.")
+        while True:
+            await asyncio.sleep(15)
+            await websocket.send_text("heartbeat: api_ok")
+    except WebSocketDisconnect:
+        return
