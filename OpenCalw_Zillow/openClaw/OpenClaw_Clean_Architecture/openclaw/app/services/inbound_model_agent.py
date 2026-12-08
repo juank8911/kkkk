@@ -113,19 +113,32 @@ AGENT_TOOLS: list[dict[str, Any]] = [
 
 
 def cargar_instrucciones_agente() -> str:
-    """Lee AGENTS.md desde la raíz del repositorio/app si existe, o usa las instrucciones base."""
+    """Lee AGENTS.md y la skill embebida dentro de openclaw/app si existen."""
     base = Path(__file__).resolve()
-    candidatos = [
-        base.parents[2] / "AGENTS.md",
-        base.parents[5] / "AGENTS.md" if len(base.parents) > 5 else base.parents[-1] / "AGENTS.md",
-    ]
-    for path in candidatos:
-        if path.is_file():
+    raices = [base.parents[2]]
+    if len(base.parents) > 5:
+        raices.append(base.parents[5])
+
+    partes: list[str] = []
+    for root in raices:
+        agents_path = root / "AGENTS.md"
+        if agents_path.is_file():
             try:
-                return path.read_text(encoding="utf-8")[:6000]
+                partes.append(agents_path.read_text(encoding="utf-8")[:3000])
+                break
             except OSError:
-                continue
-    return _DEFAULT_AGENT_INSTRUCTIONS
+                pass
+
+    for root in raices:
+        playbook_path = root / ".agents" / "skills" / "section8-real-estate-negotiator" / "references" / "negotiation-playbook.md"
+        if playbook_path.is_file():
+            try:
+                partes.append(playbook_path.read_text(encoding="utf-8")[:2500])
+                break
+            except OSError:
+                pass
+
+    return "\n\n---\n\n".join(partes) if partes else _DEFAULT_AGENT_INSTRUCTIONS
 
 
 async def _cargar_historial_whatsapp(peer_e164: str, limit: int = 12) -> list[dict[str, Any]]:

@@ -15,7 +15,8 @@ RUN groupadd --system app && useradd --system --gid app --home /app app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY alembic.ini ./
+COPY alembic.ini AGENTS.md ./
+COPY .agents ./.agents
 COPY alembic ./alembic
 COPY app ./app
 

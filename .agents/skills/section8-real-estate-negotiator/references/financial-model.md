@@ -2,11 +2,13 @@
 
 ## Principios
 
-- Capital inicial de referencia: 50.000 USDT. Convertir a USD usando cotización verificable, spread, comisiones y fecha.
+- Capital inicial de referencia: 50.000 USDT. Convertir a USD usando cotización verificable, spread, comisiones y fecha, cuidando siempre **no quedar ilíquidos** al sumar el capital total a invertir (`cash_to_close` + reservas).
+- La **cuota inicial mínima** se calcula sobre el valor de la vivienda y el análisis de crédito asume un **plazo de 25 años** para estimar la cuota mensual.
+- Regla de flujo mínimo por propiedad: `valor_alquiler_section_8 - cuota_mensual_25_anos - reserva_y_gastos >= USD 300/mes` libres.
 - Nunca consumir reservas protegidas para completar una inicial.
 - Cada vivienda comienza a pagar Seller Financing desde su adquisición.
 - Retiro personal hasta USD 500/mes entre todo el portafolio, condicionado a flujo libre.
-- Meta: diez propiedades; no hay fecha límite artificial.
+- Meta inicial realista: comenzar con **2 o 3 viviendas** rentables y líquidas (techo máximo de largo plazo: 10 propiedades, sin fecha límite artificial).
 - Adquisición: 80% del excedente posterior a gastos, deuda contractual, reservas y retiro a fondo de adquisición; 20% a amortización extraordinaria de la primera vivienda. Si no hay primera deuda pendiente, el 20% vuelve a adquisición.
 - Al llegar a diez: detener compras y usar todo excedente posterior a obligaciones, reservas y retiro para cancelar la deuda prioritaria en orden 1–10.
 
