@@ -16,7 +16,10 @@ export const panelApi = {
   getRecentJobs: (limit = 50) => requestJson(`/panel/api/barridos?limit=${encodeURIComponent(limit)}`),
   getJobDetail: (jobId) => requestJson(`/panel/api/barridos/${encodeURIComponent(jobId)}`),
   getJobProperties: (jobId) => requestJson(`/panel/api/barridos/${encodeURIComponent(jobId)}/propiedades`),
-  createJob: (query, plataformas = ["zillow", "realtor", "redfin"]) =>
+  createJob: (
+    query,
+    plataformas = ["zillow", "realtor", "redfin", "trulia", "loopnet", "craigslist", "century21", "coldwell", "remax"]
+  ) =>
     requestJson("/panel/api/barridos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

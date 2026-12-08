@@ -274,7 +274,17 @@ export function createJobsController() {
   async function createSweepJob() {
     const query = (byId("query-input")?.value || "").trim();
     const detailEl = byId("job-detail");
-    const { ok, data } = await panelApi.createJob(query, ["zillow", "realtor", "redfin"]);
+    const { ok, data } = await panelApi.createJob(query, [
+      "zillow",
+      "realtor",
+      "redfin",
+      "trulia",
+      "loopnet",
+      "craigslist",
+      "century21",
+      "coldwell",
+      "remax",
+    ]);
     if (ok && data.job_id) {
       jobsMap.set(data.job_id, data);
       const lookup = byId("lookup-job-id");

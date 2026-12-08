@@ -70,7 +70,7 @@ class Settings(BaseSettings):
     AUTO_SWEEP_RUN_ON_START: bool = True
     AUTO_SWEEP_INTERVAL_SEGUNDOS: int = Field(default=86400, ge=3600)
     AUTO_SWEEP_MARKET_LIMIT: int = Field(default=1, ge=1, le=1)
-    AUTO_SWEEP_PLATFORMS: str = "zillow,realtor,redfin"
+    AUTO_SWEEP_PLATFORMS: str = "zillow,realtor,redfin,trulia,loopnet,craigslist,century21,coldwell,remax"
     AUTO_SWEEP_LOCK_TTL_SEGUNDOS: int = Field(default=21600, ge=300)
     NEGOTIATION_LANGUAGE: str = "en-US"
     NEGOTIATION_DOWN_PAYMENT_PCT: float = Field(default=0.15, ge=0.0, le=1.0)
