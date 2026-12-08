@@ -27,7 +27,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from app.v2.firecrawl_batch_adapter import PropiedadNormalizadaV2
+from app.v2.results_stream_worker import PropiedadNormalizadaV2
 from app.v2.firecrawl_batch_v2 import FirecrawlBatchV2Orchestrator
 from app.v2.firecrawl_webhook import router as firecrawl_webhook_router
 
