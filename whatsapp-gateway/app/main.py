@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.email_client import send_email, smtp_configured
-from app.evolution_client import check_whatsapp_numbers, get_connection_state_and_qr, send_text
+from app.evolution_client import check_whatsapp_numbers, get_connection_state_and_qr, send_poll, send_text
 from app.storage import GatewayStore, normalize_e164
 
 logger = logging.getLogger("WhatsAppGateway")
@@ -140,13 +140,37 @@ def _build_menu_text(services: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _build_menu_options(services: list[dict[str, Any]]) -> list[str]:
+    opts: list[str] = []
+    for idx, svc in enumerate(services, start=1):
+        opt = str(svc.get("menu_option") or idx).strip()
+        name = str(svc.get("name") or svc.get("service_id"))
+        opts.append(f"{opt}. {name}")
+    return opts
+
+
+async def _send_welcome_menu(to_e164: str, services: list[dict[str, Any]]) -> dict[str, Any]:
+    options = _build_menu_options(services)
+    if options:
+        res = await send_poll(
+            to_e164=to_e164,
+            title="¡Hola! ¿Con qué área de JeiKeiSolutions deseas hablar? (Escribe *menu* cuando quieras cambiar)",
+            options=options,
+            selectable_count=1,
+        )
+        if res.get("status") == "sent":
+            return res
+    return await send_text(to_e164=to_e164, message=_build_menu_text(services))
+
+
 def _match_service_from_text(text: str, services: list[dict[str, Any]]) -> dict[str, Any] | None:
     clean = (text or "").strip().lower()
     if not clean:
         return None
     for idx, svc in enumerate(services, start=1):
         opt = str(svc.get("menu_option") or idx).strip().lower()
-        if clean == opt or clean == f"{opt}.":
+        name_l = str(svc.get("name") or "").strip().lower()
+        if clean == opt or clean == f"{opt}." or clean.startswith(f"{opt}. ") or (name_l and clean == name_l):
             return svc
     for svc in services:
         if clean == str(svc.get("service_id") or "").lower():
@@ -446,7 +470,7 @@ async def _handle_inbound_message(
 
     if clean_lower in {"menu", "menú", "0", "cambiar", "inicio", "start"}:
         await store.bind_chat(phone_e164=from_e164, service_id=None, state="pending_menu")
-        await send_text(to_e164=from_e164, message=_build_menu_text(services))
+        await _send_welcome_menu(from_e164, services)
         await store.append_log({
             "direction": "inbound",
             "from": from_e164,
@@ -510,7 +534,7 @@ async def _handle_inbound_message(
         return
 
     await store.bind_chat(phone_e164=from_e164, service_id=None, state="pending_menu")
-    await send_text(to_e164=from_e164, message=_build_menu_text(services))
+    await _send_welcome_menu(from_e164, services)
     await store.append_log({
         "direction": "inbound",
         "from": from_e164,
@@ -538,14 +562,51 @@ async def evolution_webhook(
         return {"status": "ignored"}
 
     event_name = str(payload.get("event") or "").lower().replace("_", ".")
-    if event_name not in {"messages.upsert", "messages.set"}:
+    if event_name not in {"messages.upsert", "messages.set", "messages.update"}:
         return {"status": "ok"}
 
     data = payload.get("data")
     items = data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
 
     for item in items:
+        if not isinstance(item, dict):
+            continue
         key = item.get("key") or {}
+        if event_name == "messages.update":
+            # Maneja votos en encuestas interactivas (pollUpdates)
+            poll_updates = item.get("pollUpdates") or []
+            if not poll_updates:
+                continue
+            remote_jid = str(item.get("remoteJid") or key.get("remoteJid") or "")
+            if not remote_jid or "@g.us" in remote_jid:
+                continue
+            selected_name = ""
+            for pu in poll_updates:
+                if isinstance(pu, dict) and pu.get("name"):
+                    selected_name = str(pu.get("name") or "").strip()
+            if not selected_name:
+                continue
+            from_e164 = (
+                (await store.resolve_lid_phone(remote_jid.split("@")[0].strip()))
+                if "@lid" in remote_jid
+                else normalize_e164(remote_jid.split("@")[0])
+            )
+            if not from_e164:
+                continue
+            vote_id = str(item.get("keyId") or key.get("id") or "") + ":" + selected_name
+            if not await store.mark_seen_once(vote_id):
+                continue
+            _track_task(
+                _handle_inbound_message(
+                    from_e164=from_e164,
+                    text_body=selected_name,
+                    msg_id=vote_id,
+                    push_name=str(item.get("pushName") or ""),
+                    raw_lid=remote_jid.split("@")[0].strip() if "@lid" in remote_jid else None,
+                )
+            )
+            continue
+
         if key.get("fromMe"):
             continue
         remote_jid = str(key.get("remoteJid") or "")

@@ -73,6 +73,41 @@ async def send_text(*, to_e164: str, message: str) -> dict[str, Any]:
         return {"status": "error", "provider_message_id": None, "error": str(exc)}
 
 
+async def send_poll(
+    *,
+    to_e164: str,
+    title: str,
+    options: list[str],
+    selectable_count: int = 1,
+) -> dict[str, Any]:
+    """Envía una encuesta interactiva (opciones tocables) en WhatsApp vía Evolution API."""
+    base, inst = _base_and_instance()
+    if not base or not settings.EVOLUTION_API_KEY.strip():
+        return {"status": "error", "provider_message_id": None, "error": "Falta EVOLUTION_API_URL o EVOLUTION_API_KEY"}
+    url = f"{base}/message/sendPoll/{inst}"
+    destino = to_e164.strip().lstrip("+")
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                url,
+                headers=_headers(),
+                json={
+                    "number": destino,
+                    "name": title.strip(),
+                    "selectableCount": selectable_count,
+                    "values": options,
+                },
+            )
+        data = resp.json() if resp.content else {}
+        if resp.status_code >= 400:
+            err = str(data.get("message") or data.get("error") or data)
+            return {"status": "error", "provider_message_id": None, "error": err}
+        msg_id = str(((data.get("key") or {}).get("id")) or data.get("id") or "")
+        return {"status": "sent", "provider_message_id": msg_id, "error": None}
+    except Exception as exc:
+        return {"status": "error", "provider_message_id": None, "error": str(exc)}
+
+
 async def get_connection_state_and_qr() -> dict[str, Any]:
     """Consulta estado y código QR de la instancia en Evolution API."""
     base, inst = _base_and_instance()

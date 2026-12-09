@@ -66,12 +66,13 @@ def test_outbound_binds_chat_and_routes_inbound_reply() -> None:
 def test_first_time_inbound_sends_menu_then_routes_selection() -> None:
     _reset_store()
     with (
-        patch("app.main.send_text", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "m2", "error": None})) as mock_send,
+        patch("app.main.send_poll", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "m2", "error": None})) as mock_poll,
+        patch("app.main.send_text", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "m2b", "error": None})),
         patch("app.main._forward_to_service", new=AsyncMock(return_value={"forwarded": True, "status_code": 200})) as mock_fwd,
     ):
         from app.main import _handle_inbound_message
 
-        # 1. First message from unknown user -> sends Welcome Menu
+        # 1. First message from unknown user -> sends Interactive Poll Menu
         asyncio.run(
             _handle_inbound_message(
                 from_e164="+13135550199",
@@ -81,17 +82,17 @@ def test_first_time_inbound_sends_menu_then_routes_selection() -> None:
                 raw_lid=None,
             )
         )
-        mock_send.assert_awaited_once()
-        sent_menu = mock_send.await_args.kwargs["message"]
-        assert "1. Adquisiciones - Accountari" in sent_menu
-        assert "2. SEO - GEO AI" in sent_menu
+        mock_poll.assert_awaited_once()
+        sent_options = mock_poll.await_args.kwargs["options"]
+        assert "1. Adquisiciones - Accountari" in sent_options
+        assert "2. SEO - GEO AI" in sent_options
         mock_fwd.assert_not_awaited()
 
-        # 2. User replies "2" -> binds to seo_geo_ai and forwards menu.selected
+        # 2. User taps option "2. SEO - GEO AI" -> binds to seo_geo_ai and forwards menu.selected
         asyncio.run(
             _handle_inbound_message(
                 from_e164="+13135550199",
-                text_body="2",
+                text_body="2. SEO - GEO AI",
                 msg_id="in-3",
                 push_name="Carlos",
                 raw_lid=None,
