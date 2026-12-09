@@ -83,6 +83,7 @@ class ServiceCreate(BaseModel):
     api_token: str = ""
     webhook_url: str = ""
     webhook_secret: str = ""
+    webhook_auth_header: str = ""
     menu_option: str = ""
     keywords: list[str] = Field(default_factory=list)
     active: bool = True
@@ -94,6 +95,7 @@ class ServiceUpdate(BaseModel):
     api_token: str | None = None
     webhook_url: str | None = None
     webhook_secret: str | None = None
+    webhook_auth_header: str | None = None
     menu_option: str | None = None
     keywords: list[str] | None = None
     active: bool | None = None
@@ -187,6 +189,9 @@ async def _forward_to_service(
     secret = str(service.get("webhook_secret") or "").strip()
     if secret:
         headers["X-Service-Secret"] = secret
+    auth_header = str(service.get("webhook_auth_header") or "").strip()
+    if auth_header:
+        headers["Authorization"] = auth_header
 
     try:
         async with httpx.AsyncClient(timeout=20.0) as client:
@@ -209,6 +214,8 @@ def _mask_service(svc: dict[str, Any], *, reveal_tokens: bool = False) -> dict[s
         copy["api_token"] = f"{tok[:10]}..." if len(tok) > 10 else "***"
         if copy.get("webhook_secret"):
             copy["webhook_secret"] = "***"
+        if copy.get("webhook_auth_header"):
+            copy["webhook_auth_header"] = "***"
     return copy
 
 

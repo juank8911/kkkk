@@ -186,3 +186,49 @@ def test_per_service_token_isolation_and_webhook_secret() -> None:
             assert forbid_admin.status_code == 401
 
 
+def test_forward_to_service_sends_authorization_and_secret() -> None:
+    _reset_store()
+    from app.main import _forward_to_service
+
+    mock_resp = type("Resp", (), {"status_code": 200})()
+    captured = {}
+
+    class DummyClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return mock_resp
+
+    with patch("app.main.httpx.AsyncClient", DummyClient):
+        res = asyncio.run(
+            _forward_to_service(
+                {
+                    "service_id": "seo_geo_ai",
+                    "webhook_url": "https://example.com/hook",
+                    "webhook_secret": "sec123",
+                    "webhook_auth_header": "Bearer routine_key_xyz",
+                },
+                event="message.received",
+                from_e164="+13135550199",
+                message="prueba",
+                message_id="m9",
+                push_name="Test",
+                metadata={},
+            )
+        )
+    assert res["forwarded"] is True
+    assert captured["headers"]["X-Service-Secret"] == "sec123"
+    assert captured["headers"]["Authorization"] == "Bearer routine_key_xyz"
+
+
+

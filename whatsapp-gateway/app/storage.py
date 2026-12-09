@@ -103,6 +103,7 @@ class GatewayStore:
             "api_token": token,
             "webhook_url": str(data.get("webhook_url") or "").strip(),
             "webhook_secret": str(data.get("webhook_secret") or "").strip(),
+            "webhook_auth_header": str(data.get("webhook_auth_header") or "").strip(),
             "menu_option": str(data.get("menu_option") or "").strip(),
             "keywords": [str(k).strip().lower() for k in (data.get("keywords") or []) if str(k).strip()],
             "active": bool(data.get("active", True)),
