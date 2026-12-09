@@ -21,6 +21,7 @@ def _default_services() -> list[dict]:
             "service_id": "accountari",
             "name": "Adquisiciones - Accountari",
             "description": "Compra de propiedades y financiamiento con vendedor",
+            "api_token": os.getenv("ACCOUNTARI_API_TOKEN", "jk-svc-accountari-dev-token"),
             "webhook_url": os.getenv(
                 "ACCOUNTARI_WEBHOOK_URL",
                 "http://accontari-api-1:8000/panel/api/whatsapp/webhook",
@@ -34,6 +35,7 @@ def _default_services() -> list[dict]:
             "service_id": "seo_geo_ai",
             "name": "SEO - GEO AI",
             "description": "Posicionamiento SEO, GEO e inteligencia artificial",
+            "api_token": os.getenv("SEO_GEO_API_TOKEN", "jk-svc-seogeo-dev-token"),
             "webhook_url": os.getenv("SEO_GEO_WEBHOOK_URL", ""),
             "webhook_secret": os.getenv("SEO_GEO_WEBHOOK_SECRET", ""),
             "menu_option": "2",
@@ -49,6 +51,7 @@ class Settings:
 
     APP_NAME: str = "JeiKei WhatsApp Gateway"
     GATEWAY_API_KEY: str = os.getenv("GATEWAY_API_KEY", "jk-wa-gw-dev-key")
+    EVOLUTION_WEBHOOK_SECRET: str = os.getenv("EVOLUTION_WEBHOOK_SECRET", "")
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://redis:6379/3")
 
     EVOLUTION_API_URL: str = os.getenv("EVOLUTION_API_URL", "http://accontari-evolution-1:8080")

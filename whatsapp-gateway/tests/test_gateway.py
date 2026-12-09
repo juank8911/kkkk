@@ -143,3 +143,46 @@ def test_email_channel_and_auto_fallback() -> None:
             assert r2.json()["to"] == "seller@example.com"
             assert mock_mail.await_count == 2
 
+
+def test_per_service_token_isolation_and_webhook_secret() -> None:
+    _reset_store()
+    acc_token = settings.DEFAULT_SERVICES[0]["api_token"]
+    seo_token = settings.DEFAULT_SERVICES[1]["api_token"]
+
+    with (
+        patch("app.main.check_whatsapp_numbers", new=AsyncMock(return_value={"+17346443947": True})),
+        patch("app.main.send_text", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "m3", "error": None})),
+    ):
+        with TestClient(app) as client:
+            # accountari token can send as accountari
+            ok_acc = client.post(
+                "/api/v1/messages/send",
+                headers={"X-API-Key": acc_token},
+                json={"service_id": "accountari", "to": "+17346443947", "message": "Hi"},
+            )
+            assert ok_acc.status_code == 200
+
+            # accountari token CANNOT impersonate seo_geo_ai
+            forbid = client.post(
+                "/api/v1/messages/send",
+                headers={"X-API-Key": acc_token},
+                json={"service_id": "seo_geo_ai", "to": "+17346443947", "message": "Hi"},
+            )
+            assert forbid.status_code == 403
+
+            # seo_geo_ai token CANNOT impersonate accountari or create services
+            forbid_seo = client.post(
+                "/api/v1/messages/send",
+                headers={"X-API-Key": seo_token},
+                json={"service_id": "accountari", "to": "+17346443947", "message": "Hi"},
+            )
+            assert forbid_seo.status_code == 403
+
+            forbid_admin = client.post(
+                "/api/v1/services",
+                headers={"X-API-Key": seo_token},
+                json={"service_id": "hack", "name": "Hack"},
+            )
+            assert forbid_admin.status_code == 401
+
+

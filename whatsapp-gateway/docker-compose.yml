@@ -7,6 +7,9 @@ services:
       - "127.0.0.1:8096:8096"
     environment:
       GATEWAY_API_KEY: ${GATEWAY_API_KEY:-jk-wa-gw-dev-key}
+      EVOLUTION_WEBHOOK_SECRET: ${EVOLUTION_WEBHOOK_SECRET:-}
+      ACCOUNTARI_API_TOKEN: ${ACCOUNTARI_API_TOKEN:-}
+      SEO_GEO_API_TOKEN: ${SEO_GEO_API_TOKEN:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/3}
       EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://accontari-evolution-1:8080}
       EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}

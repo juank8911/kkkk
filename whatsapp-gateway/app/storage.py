@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import re
+import secrets
 from datetime import datetime, timezone
 from typing import Any
 
@@ -90,10 +92,15 @@ class GatewayStore:
 
     async def upsert_service(self, data: dict[str, Any]) -> dict[str, Any]:
         sid = str(data["service_id"]).strip().lower()
+        existing = await self.get_service(sid) or {}
+        token = str(data.get("api_token") or existing.get("api_token") or "").strip()
+        if not token:
+            token = f"jk-svc-{sid}-{secrets.token_urlsafe(24)}"
         payload = {
             "service_id": sid,
             "name": str(data.get("name") or sid).strip(),
             "description": str(data.get("description") or "").strip(),
+            "api_token": token,
             "webhook_url": str(data.get("webhook_url") or "").strip(),
             "webhook_secret": str(data.get("webhook_secret") or "").strip(),
             "menu_option": str(data.get("menu_option") or "").strip(),
@@ -108,6 +115,17 @@ class GatewayStore:
         else:
             self._mem_hashes.setdefault(SERVICES_KEY, {})[sid] = encoded
         return payload
+
+    async def get_service_by_token(self, token: str) -> dict[str, Any] | None:
+        candidate = (token or "").strip()
+        if not candidate:
+            return None
+        services = await self.list_services(include_inactive=True)
+        for svc in services:
+            svc_token = str(svc.get("api_token") or "").strip()
+            if svc_token and hmac.compare_digest(candidate, svc_token):
+                return svc
+        return None
 
     async def delete_service(self, service_id: str) -> bool:
         sid = service_id.strip().lower()

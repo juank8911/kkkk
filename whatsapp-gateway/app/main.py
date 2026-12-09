@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -31,18 +32,39 @@ def _track_task(coro: Any) -> asyncio.Task[Any]:
     return task
 
 
-async def require_api_key(
-    x_api_key: str | None = Header(default=None),
-    authorization: str | None = Header(default=None),
-) -> None:
-    expected = settings.GATEWAY_API_KEY.strip()
-    if not expected:
-        return
+def _extract_token(x_api_key: str | None, authorization: str | None) -> str:
     token = (x_api_key or "").strip()
     if not token and authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
-    if token != expected:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="API key inválida")
+    return token
+
+
+async def require_admin_key(
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> str:
+    expected = settings.GATEWAY_API_KEY.strip()
+    if not expected:
+        return "admin"
+    token = _extract_token(x_api_key, authorization)
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Se requiere API key de administrador")
+    return "admin"
+
+
+async def authenticate_caller(
+    x_api_key: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> str | None:
+    """Devuelve None si es admin master key, o el service_id si es token propio del servicio."""
+    token = _extract_token(x_api_key, authorization)
+    expected = settings.GATEWAY_API_KEY.strip()
+    if expected and token and hmac.compare_digest(token, expected):
+        return None
+    svc = await store.get_service_by_token(token)
+    if svc and svc.get("active", True):
+        return str(svc["service_id"])
+    raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token de servicio o API key inválida")
 
 
 @asynccontextmanager
@@ -58,6 +80,7 @@ class ServiceCreate(BaseModel):
     service_id: str = Field(..., min_length=2, max_length=60)
     name: str = Field(..., min_length=2, max_length=120)
     description: str = ""
+    api_token: str = ""
     webhook_url: str = ""
     webhook_secret: str = ""
     menu_option: str = ""
@@ -68,6 +91,7 @@ class ServiceCreate(BaseModel):
 class ServiceUpdate(BaseModel):
     name: str | None = None
     description: str | None = None
+    api_token: str | None = None
     webhook_url: str | None = None
     webhook_secret: str | None = None
     menu_option: str | None = None
@@ -178,29 +202,49 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": settings.APP_NAME}
 
 
-@app.get("/api/v1/services", dependencies=[Depends(require_api_key)])
-async def list_services(include_inactive: bool = False) -> dict[str, Any]:
+def _mask_service(svc: dict[str, Any], *, reveal_tokens: bool = False) -> dict[str, Any]:
+    copy = dict(svc)
+    if not reveal_tokens:
+        tok = str(copy.get("api_token") or "")
+        copy["api_token"] = f"{tok[:10]}..." if len(tok) > 10 else "***"
+        if copy.get("webhook_secret"):
+            copy["webhook_secret"] = "***"
+    return copy
+
+
+@app.get("/api/v1/services")
+async def list_services(
+    include_inactive: bool = False,
+    reveal_tokens: bool = False,
+    caller_service_id: str | None = Depends(authenticate_caller),
+) -> dict[str, Any]:
     services = await store.list_services(include_inactive=include_inactive)
-    return {"services": services, "menu_preview": _build_menu_text([s for s in services if s.get("active", True)])}
+    if caller_service_id is not None:
+        own = [s for s in services if s.get("service_id") == caller_service_id]
+        return {"services": [_mask_service(s, reveal_tokens=False) for s in own]}
+    return {
+        "services": [_mask_service(s, reveal_tokens=reveal_tokens) for s in services],
+        "menu_preview": _build_menu_text([s for s in services if s.get("active", True)]),
+    }
 
 
-@app.post("/api/v1/services", dependencies=[Depends(require_api_key)])
+@app.post("/api/v1/services", dependencies=[Depends(require_admin_key)])
 async def create_or_replace_service(payload: ServiceCreate) -> dict[str, Any]:
     saved = await store.upsert_service(payload.model_dump())
     return {"ok": True, "service": saved}
 
 
-@app.patch("/api/v1/services/{service_id}", dependencies=[Depends(require_api_key)])
+@app.patch("/api/v1/services/{service_id}", dependencies=[Depends(require_admin_key)])
 async def update_service(service_id: str, payload: ServiceUpdate) -> dict[str, Any]:
     existing = await store.get_service(service_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Servicio no encontrado")
     merged = {**existing, **{k: v for k, v in payload.model_dump().items() if v is not None}}
     saved = await store.upsert_service(merged)
-    return {"ok": True, "service": saved}
+    return {"ok": True, "service": _mask_service(saved, reveal_tokens=False)}
 
 
-@app.delete("/api/v1/services/{service_id}", dependencies=[Depends(require_api_key)])
+@app.delete("/api/v1/services/{service_id}", dependencies=[Depends(require_admin_key)])
 async def delete_service(service_id: str) -> dict[str, Any]:
     removed = await store.delete_service(service_id)
     if not removed:
@@ -208,9 +252,18 @@ async def delete_service(service_id: str) -> dict[str, Any]:
     return {"ok": True, "service_id": service_id}
 
 
-@app.post("/api/v1/messages/send", dependencies=[Depends(require_api_key)])
-async def send_message(payload: SendMessageRequest) -> dict[str, Any]:
-    svc = await store.get_service(payload.service_id)
+@app.post("/api/v1/messages/send")
+async def send_message(
+    payload: SendMessageRequest,
+    caller_service_id: str | None = Depends(authenticate_caller),
+) -> dict[str, Any]:
+    target_sid = payload.service_id.strip().lower()
+    if caller_service_id is not None and caller_service_id != target_sid:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Este token solo puede enviar como '{caller_service_id}', no como '{target_sid}'",
+        )
+    svc = await store.get_service(target_sid)
     if not svc or not svc.get("active", True):
         raise HTTPException(status_code=404, detail=f"Servicio '{payload.service_id}' no existe o está inactivo")
 
@@ -304,7 +357,7 @@ async def send_message(payload: SendMessageRequest) -> dict[str, Any]:
     return record
 
 
-@app.post("/api/v1/email/inbound", dependencies=[Depends(require_api_key)])
+@app.post("/api/v1/email/inbound", dependencies=[Depends(require_admin_key)])
 async def email_inbound(payload: EmailInboundRequest) -> dict[str, Any]:
     """Recibe respuestas de correo y las enruta al webhook del servicio asociado."""
     sender = payload.from_email.strip().lower()
@@ -335,12 +388,12 @@ async def email_inbound(payload: EmailInboundRequest) -> dict[str, Any]:
     return {"ok": True, "service_id": svc["service_id"], "forward": fwd}
 
 
-@app.get("/api/v1/chats", dependencies=[Depends(require_api_key)])
+@app.get("/api/v1/chats", dependencies=[Depends(require_admin_key)])
 async def list_chats(limit: int = 100) -> dict[str, Any]:
     return {"chats": await store.list_chats(limit=limit)}
 
 
-@app.post("/api/v1/chats/{phone}/assign", dependencies=[Depends(require_api_key)])
+@app.post("/api/v1/chats/{phone}/assign", dependencies=[Depends(require_admin_key)])
 async def assign_chat(phone: str, payload: AssignChatRequest) -> dict[str, Any]:
     svc = await store.get_service(payload.service_id)
     if not svc:
@@ -355,18 +408,18 @@ async def assign_chat(phone: str, payload: AssignChatRequest) -> dict[str, Any]:
     return {"ok": True, "chat": binding}
 
 
-@app.get("/api/v1/logs", dependencies=[Depends(require_api_key)])
+@app.get("/api/v1/logs", dependencies=[Depends(require_admin_key)])
 async def get_logs(limit: int = 50) -> dict[str, Any]:
     return {"logs": await store.get_logs(limit=limit)}
 
 
-@app.get("/api/v1/whatsapp/status", dependencies=[Depends(require_api_key)])
-@app.get("/api/v1/whatsapp/qr", dependencies=[Depends(require_api_key)])
+@app.get("/api/v1/whatsapp/status", dependencies=[Depends(authenticate_caller)])
+@app.get("/api/v1/whatsapp/qr", dependencies=[Depends(authenticate_caller)])
 async def whatsapp_status() -> dict[str, Any]:
     return await get_connection_state_and_qr()
 
 
-@app.post("/api/v1/whatsapp/check-numbers", dependencies=[Depends(require_api_key)])
+@app.post("/api/v1/whatsapp/check-numbers", dependencies=[Depends(authenticate_caller)])
 async def whatsapp_check_numbers(payload: CheckNumbersRequest) -> dict[str, Any]:
     normalized = [normalize_e164(n) for n in payload.numbers if normalize_e164(n)]
     results = await check_whatsapp_numbers(normalized)
@@ -461,7 +514,17 @@ async def _handle_inbound_message(
 
 
 @app.post("/api/v1/evolution/webhook")
-async def evolution_webhook(request: Request) -> dict[str, str]:
+async def evolution_webhook(
+    request: Request,
+    x_evolution_secret: str | None = Header(default=None),
+    secret: str | None = None,
+) -> dict[str, str]:
+    expected_secret = settings.EVOLUTION_WEBHOOK_SECRET.strip()
+    if expected_secret:
+        provided = (x_evolution_secret or secret or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected_secret):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Webhook secret inválido")
+
     try:
         payload = await request.json()
     except Exception:
