@@ -335,7 +335,11 @@ async def whatsapp_enviar_panel(payload: WhatsAppEnviarRequest) -> dict[str, obj
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Falta configurar Evolution API o WhatsApp Cloud API en el servidor.",
             )
-        res_envio = await enviar_whatsapp_texto(to_e164=destino, message=payload.message.strip())
+        res_envio = await enviar_whatsapp_texto(
+            to_e164=destino,
+            message=payload.message.strip(),
+            property_label=payload.property_label.strip(),
+        )
         registro["status"] = res_envio["status"]
         registro["provider_message_id"] = res_envio["provider_message_id"]
         registro["error"] = res_envio["error"]
@@ -358,10 +362,51 @@ async def whatsapp_webhook_verify(request: Request) -> PlainTextResponse:
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Token de verificación inválido")
 
 
-@router.post("/panel/api/whatsapp/webhook", summary="Recepción de mensajes entrantes de WhatsApp (Evolution / Meta)")
+@router.post("/panel/api/whatsapp/webhook", summary="Recepción de mensajes entrantes de WhatsApp (Gateway / Evolution / Meta)")
 async def whatsapp_webhook_inbound(request: Request) -> dict[str, str]:
     """Registra mensajes entrantes en Redis y despierta al modelo/agente para responder."""
     payload = await request.json()
+
+    # 0. Formato normalizado de JeiKei WhatsApp Gateway (multi-servicio)
+    if str(payload.get("source") or "") == "whatsapp_gateway":
+        sender_e164 = str(payload.get("from_e164") or "").strip()
+        texto = str(payload.get("message") or "").strip()
+        if sender_e164 and texto:
+            msg_id = str(payload.get("message_id") or f"gw-in-{uuid4().hex[:8]}")
+            es_nuevo = True
+            try:
+                es_nuevo = bool(await redis_client.set(f"openclaw:wa:seen:{msg_id}", "1", ex=300, nx=True))
+            except Exception:  # noqa: BLE001
+                pass
+            if es_nuevo:
+                meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+                prop_label = str(meta.get("property_label") or "").strip()
+                registro = {
+                    "id": msg_id,
+                    "direction": "inbound",
+                    "to": settings.OPENCLAW_CORP_PHONE_E164,
+                    "from": sender_e164,
+                    "property_label": prop_label,
+                    "message": texto,
+                    "timestamp": str(payload.get("timestamp") or datetime.now(UTC).isoformat()),
+                    "mode": "live",
+                    "status": "received",
+                    "provider_message_id": msg_id,
+                    "error": None,
+                }
+                await redis_client.lpush(WA_MESSAGES_KEY, json.dumps(registro))
+                await redis_client.ltrim(WA_MESSAGES_KEY, 0, 99)
+                task = asyncio.create_task(
+                    procesar_mensaje_entrante_con_modelo(
+                        channel="whatsapp",
+                        sender=sender_e164,
+                        message=texto,
+                        property_label=prop_label,
+                    )
+                )
+                _BG_TASKS.add(task)
+                task.add_done_callback(_BG_TASKS.discard)
+        return {"status": "ok"}
 
     # 1. Formato Evolution API (solo messages.upsert + aprendizaje de mapeo @lid)
     evento = str(payload.get("event") or "").lower()

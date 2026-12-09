@@ -1,0 +1,28 @@
+services:
+  whatsapp-gateway:
+    build: .
+    container_name: accontari-whatsapp-gateway-1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8096:8096"
+    environment:
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-jk-wa-gw-dev-key}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/3}
+      EVOLUTION_API_URL: ${EVOLUTION_API_URL:-http://accontari-evolution-1:8080}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-jeikei_wa}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-true}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-JeiKeiSolutions}
+      ACCOUNTARI_WEBHOOK_URL: ${ACCOUNTARI_WEBHOOK_URL:-http://accontari-api-1:8000/panel/api/whatsapp/webhook}
+      SEO_GEO_WEBHOOK_URL: ${SEO_GEO_WEBHOOK_URL:-}
+    networks:
+      - accontari_default
+
+networks:
+  accontari_default:
+    external: true

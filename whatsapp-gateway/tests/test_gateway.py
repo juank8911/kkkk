@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.main import app, store
+from app.storage import GatewayStore
+
+
+def _reset_store() -> None:
+    store._redis = None
+    store._redis_url = ""
+    store._mem_kv.clear()
+    store._mem_hashes.clear()
+    store._mem_logs.clear()
+    asyncio.run(store.ensure_default_services())
+
+
+def test_outbound_binds_chat_and_routes_inbound_reply() -> None:
+    _reset_store()
+    headers = {"X-API-Key": settings.GATEWAY_API_KEY}
+
+    with (
+        patch("app.main.check_whatsapp_numbers", new=AsyncMock(return_value={"+17346443947": True})),
+        patch("app.main.send_text", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "m1", "error": None})),
+        patch("app.main._forward_to_service", new=AsyncMock(return_value={"forwarded": True, "status_code": 200})) as mock_fwd,
+    ):
+        with TestClient(app) as client:
+            r = client.post(
+                "/api/v1/messages/send",
+                headers=headers,
+                json={
+                    "service_id": "accountari",
+                    "to": "+17346443947",
+                    "message": "Hi Javan, is 15770 Mendota St still available?",
+                    "metadata": {"property_label": "15770 Mendota St"},
+                },
+            )
+            assert r.status_code == 200
+            assert r.json()["ok"] is True
+
+            asyncio.run(
+                app.router.lifespan_context(app).__aenter__()  # no-op check
+            ) if False else None
+
+            from app.main import _handle_inbound_message
+            asyncio.run(
+                _handle_inbound_message(
+                    from_e164="+17346443947",
+                    text_body="Yes it is available",
+                    msg_id="in-1",
+                    push_name="Javan",
+                    raw_lid=None,
+                )
+            )
+            mock_fwd.assert_awaited_once()
+            call_kwargs = mock_fwd.await_args.kwargs
+            assert call_kwargs["event"] == "message.received"
+            assert mock_fwd.await_args.args[0]["service_id"] == "accountari"
+            assert call_kwargs["metadata"] == {"property_label": "15770 Mendota St"}
+
+
+def test_first_time_inbound_sends_menu_then_routes_selection() -> None:
+    _reset_store()
+    with (
+        patch("app.main.send_text", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "m2", "error": None})) as mock_send,
+        patch("app.main._forward_to_service", new=AsyncMock(return_value={"forwarded": True, "status_code": 200})) as mock_fwd,
+    ):
+        from app.main import _handle_inbound_message
+
+        # 1. First message from unknown user -> sends Welcome Menu
+        asyncio.run(
+            _handle_inbound_message(
+                from_e164="+13135550199",
+                text_body="Hola, quiero info",
+                msg_id="in-2",
+                push_name="Carlos",
+                raw_lid=None,
+            )
+        )
+        mock_send.assert_awaited_once()
+        sent_menu = mock_send.await_args.kwargs["message"]
+        assert "1. Adquisiciones - Accountari" in sent_menu
+        assert "2. SEO - GEO AI" in sent_menu
+        mock_fwd.assert_not_awaited()
+
+        # 2. User replies "2" -> binds to seo_geo_ai and forwards menu.selected
+        asyncio.run(
+            _handle_inbound_message(
+                from_e164="+13135550199",
+                text_body="2",
+                msg_id="in-3",
+                push_name="Carlos",
+                raw_lid=None,
+            )
+        )
+        mock_fwd.assert_awaited_once()
+        assert mock_fwd.await_args.args[0]["service_id"] == "seo_geo_ai"
+        assert mock_fwd.await_args.kwargs["event"] == "menu.selected"
+
+
+def test_email_channel_and_auto_fallback() -> None:
+    _reset_store()
+    headers = {"X-API-Key": settings.GATEWAY_API_KEY}
+
+    with (
+        patch("app.main.smtp_configured", return_value=True),
+        patch("app.main.send_email", new=AsyncMock(return_value={"status": "sent", "provider_message_id": "<id1@jk>", "error": None})) as mock_mail,
+        patch("app.main.check_whatsapp_numbers", new=AsyncMock(return_value={"+18775551234": False})),
+    ):
+        with TestClient(app) as client:
+            # 1. Direct email target with channel="auto"
+            r1 = client.post(
+                "/api/v1/messages/send",
+                headers=headers,
+                json={
+                    "service_id": "seo_geo_ai",
+                    "to": "client@example.com",
+                    "subject": "Propuesta SEO - GEO AI",
+                    "message": "Hola, adjuntamos tu diagnóstico SEO.",
+                },
+            )
+            assert r1.status_code == 200
+            assert r1.json()["channel"] == "email"
+            assert r1.json()["ok"] is True
+
+            # 2. Phone not on WhatsApp + to_email -> auto-fallback to email
+            r2 = client.post(
+                "/api/v1/messages/send",
+                headers=headers,
+                json={
+                    "service_id": "accountari",
+                    "to": "+18775551234",
+                    "to_email": "seller@example.com",
+                    "message": "Hi, is 9192 Harvard Rd still available?",
+                },
+            )
+            assert r2.status_code == 200
+            assert r2.json()["channel"] == "email"
+            assert r2.json()["to"] == "seller@example.com"
+            assert mock_mail.await_count == 2
+

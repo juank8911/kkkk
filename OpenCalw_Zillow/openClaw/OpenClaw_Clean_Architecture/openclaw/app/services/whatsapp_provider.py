@@ -14,15 +14,48 @@ logger = logging.getLogger("OpenClaw.WhatsAppProvider")
 
 def whatsapp_configurado() -> bool:
     """Indica si el proveedor activo tiene credenciales mínimas configuradas."""
+    if settings.WHATSAPP_PROVIDER == "gateway" or settings.WHATSAPP_GATEWAY_URL.strip():
+        return bool(settings.WHATSAPP_GATEWAY_URL.strip() and settings.WHATSAPP_GATEWAY_API_KEY.strip())
     if settings.WHATSAPP_PROVIDER == "evolution" or settings.EVOLUTION_API_URL.strip():
         return bool(settings.EVOLUTION_API_URL.strip() and settings.EVOLUTION_API_KEY.strip())
     return bool(settings.WHATSAPP_PHONE_NUMBER_ID.strip() and settings.WHATSAPP_ACCESS_TOKEN.strip())
 
 
-async def enviar_whatsapp_texto(*, to_e164: str, message: str) -> dict[str, Any]:
-    """Envía un mensaje de texto por Evolution API (prioritario) o Meta Cloud API."""
+async def enviar_whatsapp_texto(*, to_e164: str, message: str, property_label: str = "") -> dict[str, Any]:
+    """Envía un mensaje de texto por WhatsApp Gateway, Evolution API o Meta Cloud API."""
     destino_num = to_e164.strip().lstrip("+")
     cuerpo = message.strip()
+
+    if settings.WHATSAPP_PROVIDER == "gateway" or settings.WHATSAPP_GATEWAY_URL.strip():
+        gw_url = settings.WHATSAPP_GATEWAY_URL.strip().rstrip("/")
+        gw_key = settings.WHATSAPP_GATEWAY_API_KEY.strip()
+        service_id = settings.WHATSAPP_GATEWAY_SERVICE_ID.strip() or "accountari"
+        if not gw_url or not gw_key:
+            return {"status": "error", "provider_message_id": None, "error": "Falta WHATSAPP_GATEWAY_URL o WHATSAPP_GATEWAY_API_KEY"}
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    f"{gw_url}/api/v1/messages/send",
+                    headers={"X-API-Key": gw_key, "Content-Type": "application/json"},
+                    json={
+                        "service_id": service_id,
+                        "to": to_e164.strip(),
+                        "message": cuerpo,
+                        "metadata": {"property_label": property_label} if property_label else {},
+                        "check_whatsapp": True,
+                    },
+                )
+            data = resp.json() if resp.content else {}
+            if resp.status_code >= 400:
+                err = str(data.get("detail") or data.get("error") or data)
+                return {"status": "error", "provider_message_id": None, "error": err}
+            return {
+                "status": str(data.get("status") or ("sent" if data.get("ok") else "error")),
+                "provider_message_id": data.get("provider_message_id"),
+                "error": data.get("error"),
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "provider_message_id": None, "error": str(exc)}
 
     if settings.WHATSAPP_PROVIDER == "evolution" or settings.EVOLUTION_API_URL.strip():
         base = settings.EVOLUTION_API_URL.strip().rstrip("/")
@@ -79,7 +112,18 @@ async def enviar_whatsapp_texto(*, to_e164: str, message: str) -> dict[str, Any]
 
 
 async def obtener_estado_y_qr_evolution() -> dict[str, Any]:
-    """Consulta el estado de conexión de la instancia en Evolution API y QR si está desconectada."""
+    """Consulta el estado de conexión de la instancia en WhatsApp Gateway o Evolution API y QR si está desconectada."""
+    gw_url = settings.WHATSAPP_GATEWAY_URL.strip().rstrip("/")
+    gw_key = settings.WHATSAPP_GATEWAY_API_KEY.strip()
+    if (settings.WHATSAPP_PROVIDER == "gateway" or gw_url) and gw_key:
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(f"{gw_url}/api/v1/whatsapp/status", headers={"X-API-Key": gw_key})
+            if resp.status_code < 400 and resp.content:
+                return resp.json()
+        except Exception as exc:  # noqa: BLE001
+            return {"configured": True, "state": "error", "error": str(exc)}
+
     base = settings.EVOLUTION_API_URL.strip().rstrip("/")
     apikey = settings.EVOLUTION_API_KEY.strip()
     instancia = settings.EVOLUTION_INSTANCE.strip() or "jeikei_wa"
