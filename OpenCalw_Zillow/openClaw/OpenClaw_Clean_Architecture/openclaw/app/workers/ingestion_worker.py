@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 from uuid import UUID
 
@@ -37,7 +38,6 @@ from app.orchestrator.nodes.telegram_alert import RedisAlertDedupeStore
 from app.services import idempotency
 from app.services.domain_semaphore import semaforos
 from app.services.ingestion_pipeline import procesar_lote_extraccion_con_uow
-from app.services.enrichment import extraer_habitaciones
 from app.services.hud_fmr_filter import evaluar_viabilidad_section8
 from app.services.ollama_listing_extractor import (
     enriquecer_detalle_propiedades_individuales,
@@ -221,7 +221,12 @@ async def _persistir_resultado(
                         continue
                     try:
                         estado_ini = estado_inicial_desde_orm(prop)
-                        beds = extraer_habitaciones(prop.descripcion_cruda) or 3
+                        m_beds = re.search(
+                            r"\b(\d+)\s*(?:bd|bed|beds|bedroom|bedrooms|hab|habitaciones)\b",
+                            prop.descripcion_cruda or "",
+                            re.IGNORECASE,
+                        )
+                        beds = int(m_beds.group(1)) if m_beds else 3
                         try:
                             eval_s8 = await evaluar_viabilidad_section8(
                                 precio_usd=float(prop.precio_usd),
