@@ -17,6 +17,7 @@ from app.core.redis_client import redis_client
 
 logger = logging.getLogger("OpenClaw.HudFmrFilter")
 
+_STATE_ZIP_RE = re.compile(r"\b[A-Z]{2}\s+(\d{5})(?:-\d{4})?\b")
 _ZIP_RE = re.compile(r"\b(\d{5})(?:-\d{4})?\b")
 _FMR_CACHE_PREFIX = "openclaw:hud:fmr:"
 _FMR_CACHE_TTL_SEC = 7 * 86400
@@ -47,8 +48,11 @@ class EvaluacionSection8:
 def extraer_zip_code(ubicacion: str | None) -> str | None:
     if not ubicacion:
         return None
-    match = _ZIP_RE.search(ubicacion)
-    return match.group(1) if match else None
+    m_state = _STATE_ZIP_RE.search(ubicacion)
+    if m_state:
+        return m_state.group(1)
+    matches = _ZIP_RE.findall(ubicacion)
+    return matches[-1] if matches else None
 
 
 def estimar_cuota_mensual_sf(
