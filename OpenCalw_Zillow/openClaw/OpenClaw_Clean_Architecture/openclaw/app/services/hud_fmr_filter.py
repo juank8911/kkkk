@@ -2,8 +2,8 @@
 
 Permite descartar o priorizar propiedades antes de enviar alertas a Telegram verificando:
 1. Renta mensual estimada HUD FMR según código postal (ZIP) y número de habitaciones.
-2. Cuota mensual estimada de Seller Financing (plazo 15-20 años, cuota inicial baja).
-3. Ratio de cobertura de flujo de caja neto (DSCR / margen operativo tras impuestos, seguro y mantenimiento).
+2. Cuota mensual estimada de Seller Financing (plazo 25 años, inicial 15% con tope USD 20.000).
+3. Flujo libre mensual esperado >= USD 300/mes tras cuota, reserva y gastos operativos.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ class EvaluacionSection8:
     viable: bool
     zip_code: str | None
     habitaciones: int
+    down_payment_usd: float
     fmr_mensual_usd: float
     cuota_seller_financing_usd: float
     gastos_operativos_usd: float
@@ -55,13 +56,16 @@ def estimar_cuota_mensual_sf(
     *,
     down_payment_usd: float | None = None,
     tasa_anual: float = 0.065,
-    plazo_meses: int = 240,
+    plazo_meses: int = 300,
 ) -> float:
-    """Calcula la cuota mensual amortizable del Seller Financing."""
+    """Calcula la cuota mensual amortizable del Seller Financing (25 años por defecto)."""
+    tope_dp = float(getattr(settings, "NEGOTIATION_DOWN_PAYMENT_MAX_USD", 20000.0))
+    if tope_dp <= 0:
+        tope_dp = 20000.0
     dp = (
         down_payment_usd
         if down_payment_usd is not None
-        else float(getattr(settings, "NEGOTIATION_DOWN_PAYMENT_MAX_USD", 7000.0))
+        else round(min(max(0.0, precio_usd) * 0.15, tope_dp), 2)
     )
     principal = max(0.0, precio_usd - dp)
     if principal <= 0 or plazo_meses <= 0:
@@ -106,13 +110,22 @@ async def evaluar_viabilidad_section8(
     precio_usd: float,
     ubicacion: str | None,
     habitaciones: int = 3,
+    down_payment_usd: float | None = None,
     factor_opex: float = 0.28,
-    min_flujo_neto_usd: float = 200.0,
+    min_flujo_neto_usd: float = 300.0,
 ) -> EvaluacionSection8:
-    """Evalúa si la propiedad cubre deuda Seller Financing + OpEx con renta Section 8."""
+    """Evalúa si la propiedad cubre deuda Seller Financing (25 años) + OpEx con >= USD 300/mes libres."""
     zip_code = extraer_zip_code(ubicacion)
     fmr = await obtener_fmr_mensual(zip_code, habitaciones)
-    cuota_sf = estimar_cuota_mensual_sf(precio_usd)
+    tope_dp = float(getattr(settings, "NEGOTIATION_DOWN_PAYMENT_MAX_USD", 20000.0))
+    if tope_dp <= 0:
+        tope_dp = 20000.0
+    dp = (
+        round(down_payment_usd, 2)
+        if down_payment_usd is not None
+        else round(min(max(0.0, precio_usd) * 0.15, tope_dp), 2)
+    )
+    cuota_sf = estimar_cuota_mensual_sf(precio_usd, down_payment_usd=dp, plazo_meses=300)
     opex = round(fmr * factor_opex, 2)
     flujo_neto = round(fmr - cuota_sf - opex, 2)
     denominador = max(1.0, cuota_sf + opex)
@@ -128,6 +141,7 @@ async def evaluar_viabilidad_section8(
         viable=viable,
         zip_code=zip_code,
         habitaciones=max(0, min(4, int(habitaciones))),
+        down_payment_usd=dp,
         fmr_mensual_usd=fmr,
         cuota_seller_financing_usd=cuota_sf,
         gastos_operativos_usd=opex,

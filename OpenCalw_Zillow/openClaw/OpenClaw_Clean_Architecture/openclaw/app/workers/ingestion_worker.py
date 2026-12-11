@@ -37,6 +37,8 @@ from app.orchestrator.nodes.telegram_alert import RedisAlertDedupeStore
 from app.services import idempotency
 from app.services.domain_semaphore import semaforos
 from app.services.ingestion_pipeline import procesar_lote_extraccion_con_uow
+from app.services.enrichment import extraer_habitaciones
+from app.services.hud_fmr_filter import evaluar_viabilidad_section8
 from app.services.ollama_listing_extractor import (
     enriquecer_detalle_propiedades_individuales,
     enriquecer_ubicacion_extraccion,
@@ -219,6 +221,28 @@ async def _persistir_resultado(
                         continue
                     try:
                         estado_ini = estado_inicial_desde_orm(prop)
+                        beds = extraer_habitaciones(prop.descripcion_cruda) or 3
+                        try:
+                            eval_s8 = await evaluar_viabilidad_section8(
+                                precio_usd=float(prop.precio_usd),
+                                ubicacion=prop.ubicacion,
+                                habitaciones=beds,
+                            )
+                            estado_ini["hud_fmr_section8"] = {
+                                "viable": eval_s8.viable,
+                                "zip_code": eval_s8.zip_code,
+                                "habitaciones": eval_s8.habitaciones,
+                                "down_payment_usd": eval_s8.down_payment_usd,
+                                "fmr_mensual_usd": eval_s8.fmr_mensual_usd,
+                                "cuota_seller_financing_usd": eval_s8.cuota_seller_financing_usd,
+                                "flujo_neto_mensual_usd": eval_s8.flujo_neto_mensual_usd,
+                                "ratio_cobertura": eval_s8.ratio_cobertura,
+                                "motivo": eval_s8.motivo,
+                            }
+                            if float(estado_ini.get("ingreso_anual_estimado") or 0.0) <= 0.0:
+                                estado_ini["ingreso_anual_estimado"] = round(eval_s8.fmr_mensual_usd * 12.0, 2)
+                        except Exception as s8_exc:  # noqa: BLE001
+                            logger.debug("hud_fmr_eval_skip", extra={"propiedad_id": str(prop.id), "error": str(s8_exc)})
                         if (
                             float(estado_ini.get("ingreso_anual_estimado") or 0.0) <= 0.0
                             and renta_ref > 0.0

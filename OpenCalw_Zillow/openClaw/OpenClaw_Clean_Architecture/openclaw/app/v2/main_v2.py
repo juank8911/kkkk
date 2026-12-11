@@ -5,6 +5,8 @@ Integra en un único servidor ASGI:
   ensamblaje de `OpenClawV2Runtime` y ejecución en segundo plano de `ResultsStreamConsumer`
   con apagado ordenado (`stop_event`).
 - Routers de observabilidad v2.1 (`/sources-health`, `/metrics`, `/dlq`, `/dlq/replay`).
+- Búsqueda multi-plataforma Firecrawl v2 (`/v1/openclaw/search` + `GET /v1/openclaw/search/{batch_id}`)
+  con evasión WAF (`auto`/`enhanced`), `changeTracking`, `checkPromptInjection` y guardia `X-API-Key`.
 - Endpoints de persistencia duradera (`/v1/openclaw/properties/{fingerprint}/price-history` y
   `/v1/openclaw/execution/audit`).
 - Webhook Telegram 2FA endurecido (`/v1/webhook/telegram-comando`) con registro en bitácora.
@@ -14,16 +16,17 @@ Integra en un único servidor ASGI:
 from __future__ import annotations
 
 import asyncio
+import hmac
+import inspect
 import logging
 import os
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
-
 from uuid import uuid4
 
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
@@ -53,6 +56,19 @@ PANEL_SEARCH_PATHS: tuple[Path, ...] = (
     Path(__file__).resolve().parent.parent / "panel_v2.html",
     Path.cwd() / "panel_v2.html",
 )
+
+MAX_AGE_SOFT_CAP_MS = 604_800_000  # 7 días (límite suave recomendado en Firecrawl v2)
+
+
+def _verificar_api_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+) -> None:
+    """Protege endpoints sensibles con `X-API-Key` en tiempo constante si `OPENCLAW_API_KEY` está definida."""
+    esperada = os.getenv("OPENCLAW_API_KEY", "").strip()
+    if not esperada:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key.strip(), esperada):
+        raise HTTPException(status_code=401, detail="X-API-Key inválida o ausente.")
 
 
 async def _default_graph_runner(estado: dict[str, Any]) -> dict[str, Any]:
@@ -90,6 +106,20 @@ class SearchV2Request(BaseModel):
     plataformas: list[str] | None = None
     max_concurrency: int = Field(default=5, ge=1, le=20)
     job_id: str | None = None
+    proxy: str = Field(
+        default="auto",
+        description="basic | auto (default recomendado) | enhanced (evasión WAF sin recargo en Firecrawl v2)",
+    )
+    max_age_ms: int = Field(default=21_600_000, ge=0, le=MAX_AGE_SOFT_CAP_MS)
+    enable_change_tracking: bool = Field(
+        default=False,
+        description="Activa diff git-diff persistente en Firecrawl v2 para detectar caídas de precio.",
+    )
+    change_tracking_tag: str = Field(default="openclaw_section8_v2", max_length=64)
+    check_prompt_injection: bool = Field(
+        default=True,
+        description="Activa escaneo anti-prompt-injection nativo en Firecrawl v2.",
+    )
 
 
 class PipelineV2Request(BaseModel):
@@ -191,7 +221,7 @@ def crear_app_v2(
     )
     app.include_router(firecrawl_webhook_router)
 
-    @app.post("/v1/openclaw/search", tags=["Scraping"])
+    @app.post("/v1/openclaw/search", tags=["Scraping"], dependencies=[Depends(_verificar_api_key)])
     async def search_9_plataformas_v2(body: SearchV2Request, request: Request) -> dict[str, Any]:
         """Despacha búsqueda en las 9 plataformas mediante Firecrawl v2 + circuito de salud."""
         runtime: OpenClawV2Runtime = request.app.state.runtime
@@ -208,14 +238,53 @@ def crear_app_v2(
             webhook_url=webhook_url,
             health_manager=runtime.health_manager,
         )
-        return await orch.despachar_barrido_9_plataformas(
-            job_id=job_id,
-            query=body.query,
-            plataformas=body.plataformas,
-            max_concurrency=body.max_concurrency,
-        )
 
-    @app.post("/v1/openclaw/pipeline", tags=["Pipeline"])
+        # Paso retrocompatible de parámetros nuevos solo si el orquestador desplegado los soporta
+        kwargs: dict[str, Any] = {
+            "job_id": job_id,
+            "query": body.query,
+            "plataformas": body.plataformas,
+            "max_concurrency": body.max_concurrency,
+        }
+        sig_params = inspect.signature(orch.despachar_barrido_9_plataformas).parameters
+        extras = {
+            "max_age_ms": body.max_age_ms,
+            "proxy": body.proxy,
+            "enable_change_tracking": body.enable_change_tracking,
+            "change_tracking_tag": body.change_tracking_tag,
+            "check_prompt_injection": body.check_prompt_injection,
+        }
+        for k, v in extras.items():
+            if k in sig_params:
+                kwargs[k] = v
+
+        try:
+            return await orch.despachar_barrido_9_plataformas(**kwargs)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.get("/v1/openclaw/search/{batch_id}", tags=["Scraping"], dependencies=[Depends(_verificar_api_key)])
+    async def consultar_estado_busqueda_v2(batch_id: str) -> dict[str, Any]:
+        """Consulta el estado de un lote Firecrawl v2 (`GET /v2/batch/scrape/{batch_id}`)."""
+        api_key = os.getenv("FIRECRAWL_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(status_code=503, detail="FIRECRAWL_API_KEY no configurada en el servidor.")
+        webhook_url = os.getenv(
+            "FIRECRAWL_WEBHOOK_URL",
+            "https://jeikeisolutions.com/accountari/v1/openclaw/webhooks/firecrawl",
+        ).strip()
+        orch = FirecrawlBatchV2Orchestrator(api_key=api_key, webhook_url=webhook_url)
+        if not hasattr(orch, "consultar_estado_batch"):
+            raise HTTPException(
+                status_code=501,
+                detail="Actualiza app/v2/firecrawl_batch_v2.py para habilitar consultar_estado_batch.",
+            )
+        try:
+            return await orch.consultar_estado_batch(batch_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/v1/openclaw/pipeline", tags=["Pipeline"], dependencies=[Depends(_verificar_api_key)])
     async def ejecutar_pipeline_v2(body: PipelineV2Request, request: Request) -> dict[str, Any]:
         """Evalúa filtro cuantitativo (Cap Rate / DSCR) y genera borrador 2FA si es aprobada."""
         runtime: OpenClawV2Runtime = request.app.state.runtime
